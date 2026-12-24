@@ -1,7 +1,7 @@
 # Screen Agents — Visão geral
 
-Screen Agents coloca na tela, sobrepondo todas as janelas, um "bichinho" (estilo
-Shimeji) para cada agente do Claude Code em execução. O bichinho:
+Screen Agents coloca na tela, sobrepondo todas as janelas, um "bichinho" de
+pixel art (desktop pet) para cada agente do Claude Code em execução. O bichinho:
 
 - **anda sozinho** pela tela, com gravidade, chão e paredes;
 - **pode ser arrastado e arremessado** com o mouse;

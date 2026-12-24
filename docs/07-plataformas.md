@@ -31,7 +31,8 @@ reaplica o nível a cada 5 s.
 ## Windows
 
 - Compilar com `windows_subsystem = "windows"` em release para não abrir console.
-- Hooks `type: http` funcionam igual; `install-hooks` usa `%USERPROFILE%\.claude\settings.json`.
+- Os hooks (`screen-agents.exe hook`) funcionam igual e são instalados em
+  `%USERPROFILE%\.claude\settings.json`; o autostart usa a chave `Run` do registro.
 - tmux não existe → mensagens só para agentes nativos (ou WSL + tmux, fora do escopo).
 
 ## Multi-monitor
