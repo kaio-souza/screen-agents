@@ -58,6 +58,8 @@ fn stamp() {
 }
 
 fn fetch() -> Result<String, String> {
+    // ring as the TLS backend (aws-lc needs CMake/NASM on Windows).
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let v: serde_json::Value = ureq::get(API)
         .header(
             "User-Agent",

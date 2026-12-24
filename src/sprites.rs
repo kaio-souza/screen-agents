@@ -105,6 +105,40 @@ pub fn user_assets_dir() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("screen-agents").join("assets"))
 }
 
+/// Folder with one sub-folder per skin (each with spritesheet.png + animations.json).
+pub fn skins_dir() -> Option<PathBuf> {
+    dirs::config_dir().map(|d| d.join("screen-agents").join("skins"))
+}
+
+/// Names of the installed skins, sorted.
+pub fn list_skins() -> Vec<String> {
+    let Some(dir) = skins_dir() else {
+        return vec![];
+    };
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().join("spritesheet.png").exists())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    v.sort();
+    v
+}
+
+/// The named skin, falling back to the usual search when it's empty or broken.
+pub fn load_skin(name: &str) -> Sheet {
+    if !name.is_empty()
+        && let Some(dir) = skins_dir().map(|d| d.join(name))
+    {
+        match load_from(&dir) {
+            Ok(s) => return s,
+            Err(e) => crate::applog::line(&format!("skin {name}: {e}")),
+        }
+    }
+    load()
+}
+
 pub fn load() -> Sheet {
     for dir in asset_dirs() {
         match load_from(&dir) {

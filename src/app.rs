@@ -66,6 +66,8 @@ pub struct App {
     /// All pets hidden with the global shortcut.
     all_hidden: bool,
     latest: crate::updates::Latest,
+    /// Skin the textures were built from.
+    skin: String,
 }
 
 /// First run (or moved binary): installs/updates the hooks and autostart on
@@ -87,6 +89,36 @@ fn startup_setup(cfg: &Config) -> Option<String> {
         crate::applog::line(m);
     }
     (!msgs.is_empty()).then(|| msgs.join("\n"))
+}
+
+/// Sprite sheet plus one texture per body shade (sprites::SHADES).
+fn load_art(ctx: &egui::Context, skin: &str) -> (Sheet, Vec<TextureHandle>) {
+    let sheet = crate::sprites::load_skin(skin);
+    let textures = crate::sprites::SHADES
+        .iter()
+        .enumerate()
+        .map(|(i, k)| {
+            let rgba = crate::sprites::shaded(&sheet.rgba, *k);
+            let img = egui::ColorImage::from_rgba_unmultiplied(
+                [rgba.width() as usize, rgba.height() as usize],
+                rgba.as_raw(),
+            );
+            ctx.load_texture(format!("spritesheet-{i}"), img, TextureOptions::NEAREST) // G15
+        })
+        .collect();
+    (sheet, textures)
+}
+
+/// Opens a folder in the system file manager.
+fn open_folder(p: &std::path::Path) {
+    let _ = std::fs::create_dir_all(p);
+    #[cfg(target_os = "linux")]
+    let cmd = "xdg-open";
+    #[cfg(target_os = "macos")]
+    let cmd = "open";
+    #[cfg(windows)]
+    let cmd = "explorer";
+    let _ = std::process::Command::new(cmd).arg(p).spawn();
 }
 
 /// Mini-pet animation for the subagent's state.
@@ -154,20 +186,8 @@ impl App {
                 None => msg,
             });
         }
-        let sheet = crate::sprites::load();
-        let textures = crate::sprites::SHADES
-            .iter()
-            .enumerate()
-            .map(|(i, k)| {
-                let rgba = crate::sprites::shaded(&sheet.rgba, *k);
-                let img = egui::ColorImage::from_rgba_unmultiplied(
-                    [rgba.width() as usize, rgba.height() as usize],
-                    rgba.as_raw(),
-                );
-                cc.egui_ctx
-                    .load_texture(format!("spritesheet-{i}"), img, TextureOptions::NEAREST) // G15
-            })
-            .collect();
+        let skin = config.lock().unwrap().skin.clone();
+        let (sheet, textures) = load_art(&cc.egui_ctx, &skin);
         let hotkey_repaint = repaint.clone();
         let latest = crate::updates::Latest::default();
         if config.lock().unwrap().check_updates {
@@ -207,6 +227,7 @@ impl App {
             hotkey_error: None,
             all_hidden: false,
             latest,
+            skin,
         }
     }
 
@@ -745,6 +766,20 @@ impl App {
                 if let Some(e) = &self.hotkey_error {
                     ui.colored_label(Color32::YELLOW, e);
                 }
+                ui.horizontal(|ui| {
+                    let label = if cfg.skin.is_empty() { "default".to_string() } else { cfg.skin.clone() };
+                    egui::ComboBox::from_label("skin").selected_text(label).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut cfg.skin, String::new(), "default");
+                        for name in crate::sprites::list_skins() {
+                            ui.selectable_value(&mut cfg.skin, name.clone(), name);
+                        }
+                    });
+                    if ui.small_button("open skins folder").clicked()
+                        && let Some(d) = crate::sprites::skins_dir()
+                    {
+                        open_folder(&d);
+                    }
+                });
                 ui.checkbox(&mut cfg.check_updates, "Check for new versions (daily)");
                 ui.checkbox(&mut cfg.notifications, "Desktop notifications");
                 ui.add_enabled(
@@ -1140,6 +1175,11 @@ impl eframe::App for App {
         let cfg = self.config.lock().unwrap().clone();
 
         self.hotkey_error = self.hotkey.set(&cfg.hotkey).err();
+        if cfg.skin != self.skin {
+            (self.sheet, self.textures) = load_art(&ctx, &cfg.skin);
+            self.status = format!("sprites: {}", self.sheet.source);
+            self.skin = cfg.skin.clone();
+        }
         if self.hotkey.take_presses() % 2 == 1 {
             self.all_hidden = !self.all_hidden;
         }

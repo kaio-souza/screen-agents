@@ -34,6 +34,8 @@ pub struct Config {
     pub hotkey: String,
     /// Look for a newer release on GitHub once a day.
     pub check_updates: bool,
+    /// Skin folder name under <config>/screen-agents/skins ("" = default art).
+    pub skin: String,
 }
 
 impl Default for Config {
@@ -53,6 +55,7 @@ impl Default for Config {
             volume: 0.5,
             hotkey: crate::hotkey::DEFAULT.into(),
             check_updates: true,
+            skin: String::new(),
         }
     }
 }
