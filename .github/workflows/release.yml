@@ -52,6 +52,9 @@ jobs:
 
   release:
     needs: build
+    # Publish whatever built, so one stuck runner (e.g. no macOS capacity)
+    # does not block the release; a missing target can be added later.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
