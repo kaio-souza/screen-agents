@@ -60,6 +60,7 @@ pub struct App {
     #[cfg(windows)]
     chrome_pets: usize,
     monitor: Vec2,
+    alerts: crate::alerts::Alerts,
 }
 
 /// First run (or moved binary): installs/updates the hooks and autostart on
@@ -191,6 +192,7 @@ impl App {
             #[cfg(windows)]
             chrome_pets: 0,
             monitor: vec2(1920.0, 1080.0),
+            alerts: Default::default(),
         }
     }
 
@@ -217,6 +219,7 @@ impl App {
         let bounds = self.bounds(cfg);
         let mut w = self.world.lock().unwrap();
         w.tick();
+        self.alerts.update(&w.sessions, cfg);
         // Pets that finished leaving take their session with them.
         let gone: Vec<String> = self
             .pets
@@ -712,6 +715,18 @@ impl App {
                 ui.add(egui::Slider::new(&mut cfg.floor_margin, 0.0..=200.0).text("floor margin (px)"));
                 ui.add(egui::Slider::new(&mut cfg.max_pets, 1..=30).text("max pets"));
                 ui.checkbox(&mut cfg.sleep_enabled, "Pets sleep when idle");
+                ui.checkbox(&mut cfg.notifications, "Desktop notifications");
+                ui.add_enabled(
+                    cfg.notifications,
+                    egui::Slider::new(&mut cfg.notify_after_s, 5..=300).text("notify after waiting (s)"),
+                );
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut cfg.sounds, "Sounds");
+                    ui.add_enabled(cfg.sounds, egui::Slider::new(&mut cfg.volume, 0.0..=1.0).text("volume"));
+                    if ui.add_enabled(cfg.sounds, egui::Button::new("Test")).clicked() {
+                        crate::alerts::play(crate::alerts::Sound::Done, cfg.volume);
+                    }
+                });
             });
 
             ui.collapsing("New agent (native)", |ui| {
@@ -1019,7 +1034,7 @@ fn fmt_ago(s: u64) -> String {
     }
 }
 
-fn fmt_duration(s: u64) -> String {
+pub fn fmt_duration(s: u64) -> String {
     match s {
         0..60 => format!("{s}s"),
         60..3600 => format!("{}m{:02}s", s / 60, s % 60),

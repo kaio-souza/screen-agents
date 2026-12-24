@@ -22,6 +22,14 @@ pub struct Config {
     pub autostart: bool,
     /// Keep the Claude Code hooks installed automatically.
     pub manage_hooks: bool,
+    /// Desktop notifications (waiting permissions, long tasks finishing).
+    pub notifications: bool,
+    /// Notify when a permission has waited this long (seconds).
+    pub notify_after_s: u64,
+    /// Play a sound when a task finishes or a permission is requested.
+    pub sounds: bool,
+    /// 0.0–1.0
+    pub volume: f32,
 }
 
 impl Default for Config {
@@ -35,6 +43,10 @@ impl Default for Config {
             sleep_enabled: true,
             autostart: true,
             manage_hooks: true,
+            notifications: true,
+            notify_after_s: 20,
+            sounds: false,
+            volume: 0.5,
         }
     }
 }
@@ -69,6 +81,8 @@ impl Config {
         self.scale = (self.scale.clamp(1.0, 8.0) * 4.0).round() / 4.0;
         self.max_pets = self.max_pets.clamp(1, 50);
         self.floor_margin = self.floor_margin.clamp(0.0, 400.0);
+        self.notify_after_s = self.notify_after_s.clamp(5, 600);
+        self.volume = (self.volume.clamp(0.0, 1.0) * 20.0).round() / 20.0;
     }
 
     pub fn save(&self) {
