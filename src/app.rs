@@ -68,6 +68,7 @@ pub struct App {
     latest: crate::updates::Latest,
     /// Skin the textures were built from.
     skin: String,
+    tray: crate::tray::Tray,
 }
 
 /// First run (or moved binary): installs/updates the hooks and autostart on
@@ -188,6 +189,15 @@ impl App {
         }
         let skin = config.lock().unwrap().skin.clone();
         let (sheet, textures) = load_art(&cc.egui_ctx, &skin);
+        let tray = {
+            // Tray icon: the first idle frame of the art, cropped from the sheet.
+            let a = sheet.anim("idle");
+            let (fw, fh) = (sheet.meta.frame_w, sheet.meta.frame_h);
+            let frame = image::imageops::crop_imm(&sheet.rgba, 0, a.row * fh, fw, fh).to_image();
+            let icon =
+                image::imageops::resize(&frame, 64, 64, image::imageops::FilterType::Nearest);
+            crate::tray::Tray::new(icon.into_raw(), 64, repaint.clone())
+        };
         let hotkey_repaint = repaint.clone();
         let latest = crate::updates::Latest::default();
         if config.lock().unwrap().check_updates {
@@ -228,6 +238,7 @@ impl App {
             all_hidden: false,
             latest,
             skin,
+            tray,
         }
     }
 
@@ -1182,6 +1193,17 @@ impl eframe::App for App {
         }
         if self.hotkey.take_presses() % 2 == 1 {
             self.all_hidden = !self.all_hidden;
+        }
+        for cmd in self.tray.take() {
+            match cmd {
+                crate::tray::Cmd::ShowPanel => {
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+                crate::tray::Cmd::TogglePets => self.all_hidden = !self.all_hidden,
+                crate::tray::Cmd::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            }
         }
         let views = self.sync(&cfg);
         if self.bubble_frames.len() > views.len() {

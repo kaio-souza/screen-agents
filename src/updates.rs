@@ -58,7 +58,9 @@ fn stamp() {
 }
 
 fn fetch() -> Result<String, String> {
-    // ring as the TLS backend (aws-lc needs CMake/NASM on Windows).
+    // ring as the TLS backend (aws-lc needs CMake/NASM on Windows). Plain TLS to
+    // a public API: no need for the post-quantum key exchange ring lacks.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let v: serde_json::Value = ureq::get(API)
         .header(

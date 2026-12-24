@@ -17,6 +17,7 @@ mod pet;
 mod server;
 mod sprites;
 mod transcripts;
+mod tray;
 mod updates;
 #[cfg(windows)]
 mod win_chrome;
