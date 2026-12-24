@@ -86,7 +86,7 @@ items are known constraints.
 | G45 | The panel's colored dots no longer matched the pets | **[resolved]** The dot uses the pet's body shade |
 | G46 | The app once closed with no clue why | **[resolved]** File log with start/stop, errors and panics with a backtrace |
 | G47 | A permission requested by a subagent did not say which one; mini-pets were always "typing" | **[resolved]** The bubble says `[Explore] …`; each mini-pet animates for its own state |
-| G48 | Only Linux was ever built | **[resolved]** CI builds, tests and lints on Linux, macOS and Windows; tags publish binaries |
+| G48 | Only Linux was ever built | **[resolved]** CI builds, tests and lints on Linux and Windows on every push and on macOS on demand (hosted macOS runners are scarce); tags publish binaries |
 | G49 | Esc state, tokens and long-running timers needed the transcript, but file I/O in the UI loop/lock stalls frames | **[resolved]** `transcripts.rs` thread reads outside the lock |
 | G50 | Windows 11 drew a white border/shadow around pet windows | **[resolved]** DWM attributes off (`win_chrome.rs`); untested on real hardware yet |
 | G51 | No way to know a permission is waiting when the pets are off-screen or hidden | **[resolved]** Desktop notification after 20 s (configurable) |

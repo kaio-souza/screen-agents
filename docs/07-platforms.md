@@ -15,7 +15,7 @@
 focus change may briefly bring another window on top — the app re-applies the
 level every 5 s.
 
-CI builds and tests on all three systems; day-to-day use has been verified on
+CI builds and tests on Linux and Windows on every push (macOS on manual runs and in releases); day-to-day use has been verified on
 Linux (GNOME Wayland). macOS and Windows reports are welcome.
 
 ## Linux
