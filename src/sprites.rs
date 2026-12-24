@@ -96,6 +96,8 @@ pub fn asset_dirs() -> Vec<PathBuf> {
     {
         v.push(d.join("assets"));
         v.push(d.join("../../assets"));
+        v.push(d.join("../share/screen-agents/assets")); // .deb: /usr/bin → /usr/share
+        v.push(d.join("../Resources/assets")); // macOS .app
     }
     v
 }
@@ -1016,9 +1018,28 @@ pub fn shaded(img: &image::RgbaImage, k: f32) -> image::RgbaImage {
     out
 }
 
+/// App icon: the first idle frame, scaled up without smoothing.
+pub fn icon(sheet: &Sheet, size: u32) -> image::RgbaImage {
+    let a = sheet.anim("idle");
+    let (fw, fh) = (sheet.meta.frame_w, sheet.meta.frame_h);
+    let frame = image::imageops::crop_imm(&sheet.rgba, 0, a.row * fh, fw, fh).to_image();
+    image::imageops::resize(&frame, size, size, image::imageops::FilterType::Nearest)
+}
+
 pub fn write_assets(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let (img, meta) = generate();
+    let sheet = Sheet {
+        meta: meta.clone(),
+        rgba: img.clone(),
+        source: String::new(),
+    };
+    // For installers (.deb, .app); not read by the app itself.
+    let pk = Path::new("packaging");
+    if pk.is_dir() {
+        let _ = icon(&sheet, 64).save(pk.join("linux").join("screen-agents.png"));
+        let _ = icon(&sheet, 512).save(pk.join("macos").join("icon.png"));
+    }
     img.save(dir.join("spritesheet.png"))
         .map_err(|e| e.to_string())?;
     guide(&img)

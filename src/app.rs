@@ -190,12 +190,7 @@ impl App {
         let skin = config.lock().unwrap().skin.clone();
         let (sheet, textures) = load_art(&cc.egui_ctx, &skin);
         let tray = {
-            // Tray icon: the first idle frame of the art, cropped from the sheet.
-            let a = sheet.anim("idle");
-            let (fw, fh) = (sheet.meta.frame_w, sheet.meta.frame_h);
-            let frame = image::imageops::crop_imm(&sheet.rgba, 0, a.row * fh, fw, fh).to_image();
-            let icon =
-                image::imageops::resize(&frame, 64, 64, image::imageops::FilterType::Nearest);
+            let icon = crate::sprites::icon(&sheet, 64);
             crate::tray::Tray::new(icon.into_raw(), 64, repaint.clone())
         };
         let hotkey_repaint = repaint.clone();

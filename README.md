@@ -57,12 +57,17 @@ Pick **one** of the two options.
 1. Open the [Releases page](https://github.com/kaio-souza/screen-agents/releases)
    and download the file for your system:
 
-   | System | File |
-   |---|---|
-   | Linux (x86_64) | `screen-agents-<version>-x86_64-unknown-linux-gnu.tar.gz` |
-   | macOS, Apple Silicon (M1/M2/M3…) | `screen-agents-<version>-aarch64-apple-darwin.tar.gz` |
-   | macOS, Intel | `screen-agents-<version>-x86_64-apple-darwin.tar.gz` |
-   | Windows | `screen-agents-<version>-x86_64-pc-windows-msvc.zip` |
+   | System | Installer (easiest) | Plain archive |
+   |---|---|---|
+   | Linux (x86_64), Debian/Ubuntu | `…-x86_64-unknown-linux-gnu.deb` | `…-x86_64-unknown-linux-gnu.tar.gz` |
+   | macOS, Apple Silicon (M1/M2/M3…) | `…-aarch64-apple-darwin.dmg` | `…-aarch64-apple-darwin.tar.gz` |
+   | macOS, Intel | `…-x86_64-apple-darwin.dmg` | `…-x86_64-apple-darwin.tar.gz` |
+   | Windows | `…-x86_64-pc-windows-msvc-setup.exe` | `…-x86_64-pc-windows-msvc.zip` |
+
+   With an installer you can skip step 2: install it (`sudo apt install ./file.deb`,
+   drag the app to *Applications*, or run the setup) and open **Screen Agents**.
+   The Windows setup installs for your user only (no admin) and removes the
+   hooks when uninstalled.
 
 2. Extract it and **move the folder somewhere permanent** — the hooks and
    "open at login" point to wherever the executable lives. For example:
@@ -175,6 +180,20 @@ what it is doing.
 | Drag | Moves the pet; releasing while moving throws it |
 | Click | Opens the session's **Details** window |
 | Right-click | Pins the pet in place (right-click again to release) |
+| **Ctrl+Alt+H** (anywhere) | Hides/shows every pet — handy for screen sharing (configurable) |
+
+The **tray / menu bar icon** has the same toggle, plus *Open panel* and *Quit*
+(on GNOME it needs the *AppIndicator* extension).
+
+Hovering also shows how long the agent has been on the current prompt and how
+many tokens the session has used.
+
+### Notifications and sounds
+
+A desktop notification appears when a permission has waited 20 s without an
+answer, or when a task that took a minute or more finishes. Optional sounds
+(off by default) chime when a task finishes and ping when a permission is
+requested. Both are in **Settings**.
 
 ### Bubbles
 
@@ -237,6 +256,12 @@ In the panel, open **Settings**:
 | Floor margin | 48 px | room for the taskbar / dock |
 | Max pets | 12 | extra pets only appear in the panel |
 | Pets sleep when idle | on | |
+| Hide/show all pets | Ctrl+Alt+H | global shortcut; empty = none |
+| Skin | default | art from the skins folder (see Custom art) |
+| Check for new versions | on | asks GitHub once a day; the panel shows a link |
+| Desktop notifications | on | permission waiting, long task finished |
+| Notify after waiting | 20 s | |
+| Sounds | off | with volume and a *Test* button |
 
 Settings live in `~/.config/screen-agents/config.json`
 (macOS: `~/Library/Application Support/screen-agents/`, Windows: `%APPDATA%\screen-agents\`).
@@ -330,6 +355,10 @@ starts — no recompiling. Put your own in `~/.config/screen-agents/assets/`
 ```bash
 screen-agents gen-sprites ~/.config/screen-agents/assets
 ```
+
+**Skins.** To switch between several sets, put each in its own folder under
+`~/.config/screen-agents/skins/<name>/` (same two files) and pick it in
+**Settings → skin** — no restart. *open skins folder* creates and opens it.
 
 Each animation can have **variants** (`typing@2`, `typing@3`…) that the app
 picks at random. Full format in [docs/05-sprites.md](docs/05-sprites.md).

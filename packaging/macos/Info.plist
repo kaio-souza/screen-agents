@@ -6,7 +6,9 @@
   <key>CFBundleIdentifier</key><string>dev.screen-agents</string>
   <key>CFBundleExecutable</key><string>screen-agents</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleIconFile</key><string>icon</string>
   <!-- No Dock icon: the app lives as an "agent" -->
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>

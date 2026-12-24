@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Screen Agents
+Comment=Desktop pets for your Claude Code sessions
+Exec=screen-agents
+Icon=screen-agents
+Terminal=false
+Categories=Utility;Development;

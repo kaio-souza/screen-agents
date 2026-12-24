@@ -3,6 +3,8 @@ name = "screen-agents"
 version = "0.0.1"
 edition = "2024"
 license = "MIT"
+description = "Desktop pets that show what your Claude Code sessions are doing"
+repository = "https://github.com/kaio-souza/screen-agents"
 
 [dependencies]
 dirs = "7.0.0"
@@ -26,3 +28,14 @@ x11rb = "0.13.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Audio"] }
 
+
+[package.metadata.deb]
+maintainer = "Kaio Souza"
+section = "utils"
+assets = [
+    ["target/release/screen-agents", "usr/bin/", "755"],
+    ["assets/*", "usr/share/screen-agents/assets/", "644"],
+    ["packaging/linux/screen-agents.desktop", "usr/share/applications/", "644"],
+    ["packaging/linux/screen-agents.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    ["README.md", "usr/share/doc/screen-agents/", "644"],
+]
