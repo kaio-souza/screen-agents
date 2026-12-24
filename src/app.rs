@@ -61,6 +61,10 @@ pub struct App {
     chrome_pets: usize,
     monitor: Vec2,
     alerts: crate::alerts::Alerts,
+    hotkey: crate::hotkey::Hotkey,
+    hotkey_error: Option<String>,
+    /// All pets hidden with the global shortcut.
+    all_hidden: bool,
 }
 
 /// First run (or moved binary): installs/updates the hooks and autostart on
@@ -163,6 +167,7 @@ impl App {
                     .load_texture(format!("spritesheet-{i}"), img, TextureOptions::NEAREST) // G15
             })
             .collect();
+        let hotkey_repaint = repaint.clone();
         let home = dirs::home_dir()
             .map(|h| h.display().to_string())
             .unwrap_or_default();
@@ -193,6 +198,9 @@ impl App {
             chrome_pets: 0,
             monitor: vec2(1920.0, 1080.0),
             alerts: Default::default(),
+            hotkey: crate::hotkey::Hotkey::new(hotkey_repaint),
+            hotkey_error: None,
+            all_hidden: false,
         }
     }
 
@@ -704,6 +712,9 @@ impl App {
             });
             ui.separator();
 
+            if self.all_hidden && ui.button("Show pets (hidden by the shortcut)").clicked() {
+                self.all_hidden = false;
+            }
             ui.collapsing("Settings", |ui| {
                 ui.checkbox(&mut cfg.approve_via_pet, "Approve permissions from the pet");
                 ui.add(egui::Slider::new(&mut cfg.permission_timeout_s, 5..=90).text("permission timeout (s)"));
@@ -715,6 +726,13 @@ impl App {
                 ui.add(egui::Slider::new(&mut cfg.floor_margin, 0.0..=200.0).text("floor margin (px)"));
                 ui.add(egui::Slider::new(&mut cfg.max_pets, 1..=30).text("max pets"));
                 ui.checkbox(&mut cfg.sleep_enabled, "Pets sleep when idle");
+                ui.horizontal(|ui| {
+                    ui.label("Hide/show all pets:");
+                    ui.add(egui::TextEdit::singleline(&mut cfg.hotkey).desired_width(120.0).hint_text("e.g. Ctrl+Alt+H"));
+                });
+                if let Some(e) = &self.hotkey_error {
+                    ui.colored_label(Color32::YELLOW, e);
+                }
                 ui.checkbox(&mut cfg.notifications, "Desktop notifications");
                 ui.add_enabled(
                     cfg.notifications,
@@ -1108,6 +1126,10 @@ impl eframe::App for App {
         }
         let cfg = self.config.lock().unwrap().clone();
 
+        self.hotkey_error = self.hotkey.set(&cfg.hotkey).err();
+        if self.hotkey.take_presses() % 2 == 1 {
+            self.all_hidden = !self.all_hidden;
+        }
         let views = self.sync(&cfg);
         if self.bubble_frames.len() > views.len() {
             self.bubble_frames
@@ -1117,7 +1139,8 @@ impl eframe::App for App {
         }
         self.simulate(&views, dt, &cfg);
         self.control_panel(ui);
-        for (i, v) in views.iter().enumerate() {
+        let shown = if self.all_hidden { 0 } else { views.len() };
+        for (i, v) in views.iter().take(shown).enumerate() {
             if let Some(idx) = self.pets.iter().position(|p| p.session_id == v.id) {
                 debug_assert!(i < views.len());
                 self.pet_window(&ctx, idx, v, t);

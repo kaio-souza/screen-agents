@@ -9,6 +9,7 @@ mod cursor;
 mod demo;
 mod discovery;
 mod hooks_install;
+mod hotkey;
 mod i18n;
 mod messaging;
 mod native;

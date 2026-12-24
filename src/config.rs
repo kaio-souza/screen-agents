@@ -30,6 +30,8 @@ pub struct Config {
     pub sounds: bool,
     /// 0.0–1.0
     pub volume: f32,
+    /// Global shortcut that hides/shows all pets ("" = none).
+    pub hotkey: String,
 }
 
 impl Default for Config {
@@ -47,6 +49,7 @@ impl Default for Config {
             notify_after_s: 20,
             sounds: false,
             volume: 0.5,
+            hotkey: crate::hotkey::DEFAULT.into(),
         }
     }
 }
