@@ -1,4 +1,4 @@
-//! Agentes nativos: o app executa `claude -p` com saída `stream-json`.
+//! Native agents: the app runs `claude -p` with `stream-json` output.
 
 use crate::server::Repaint;
 use crate::world::{tool_state, tool_summary, AgentState, LogKind, Origin, World};
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 pub const PERMISSION_MODES: &[&str] = &["default", "acceptEdits", "plan", "bypassPermissions"];
 
-/// G25: `claude` pode não estar no PATH de apps gráficos.
+/// G25: `claude` may not be on the PATH of GUI apps.
 pub fn find_claude() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("SCREEN_AGENTS_CLAUDE") {
         return Some(PathBuf::from(p));
@@ -32,18 +32,18 @@ pub struct NativeRequest {
     pub cwd: String,
     pub prompt: String,
     pub permission_mode: String,
-    /// true = primeira mensagem (`--session-id`); false = continuar (`--resume`).
+    /// true = first message (`--session-id`); false = continue (`--resume`).
     pub first: bool,
 }
 
-/// Cria (se preciso) a sessão nativa e envia uma mensagem em background.
+/// Creates the native session (if needed) and sends a message in the background.
 pub fn send(world: Arc<Mutex<World>>, repaint: Repaint, req: NativeRequest) -> Result<(), String> {
-    let claude = find_claude().ok_or("não encontrei o executável `claude` (defina SCREEN_AGENTS_CLAUDE)")?;
+    let claude = find_claude().ok_or("could not find the `claude` executable (set SCREEN_AGENTS_CLAUDE)")?;
     {
         let mut w = world.lock().unwrap();
         let s = w.ensure(&req.session_id, &req.cwd, Origin::Native);
         if s.native_busy {
-            return Err("o agente ainda está respondendo".into()); // G26
+            return Err("the agent is still answering".into()); // G26
         }
         s.origin = Origin::Native;
         s.native_busy = true;
@@ -73,7 +73,7 @@ pub fn send(world: Arc<Mutex<World>>, repaint: Repaint, req: NativeRequest) -> R
         let result = cmd.spawn();
         let mut child = match result {
             Ok(c) => c,
-            Err(e) => return finish(&world, &repaint, &sid, Err(format!("falha ao iniciar claude: {e}"))),
+            Err(e) => return finish(&world, &repaint, &sid, Err(format!("failed to start claude: {e}"))),
         };
         let stdout = child.stdout.take().unwrap();
         let mut final_result: Option<Result<String, String>> = None;
@@ -93,7 +93,7 @@ pub fn send(world: Arc<Mutex<World>>, repaint: Repaint, req: NativeRequest) -> R
         let res = match final_result {
             Some(r) => r,
             None if status.as_ref().map(|s| s.success()).unwrap_or(false) => Ok(String::new()),
-            None => Err(format!("claude saiu com erro: {}", crate::world::truncate(&err, 300))),
+            None => Err(format!("claude exited with an error: {}", crate::world::truncate(&err, 300))),
         };
         finish(&world, &repaint, &sid, res);
     });
@@ -119,7 +119,7 @@ fn handle_stream(world: &Arc<Mutex<World>>, sid: &str, v: &Value) -> Option<Resu
                     Some("tool_use") => {
                         let name = c.get("name").and_then(Value::as_str).unwrap_or("?");
                         let input = c.get("input").cloned().unwrap_or(Value::Null);
-                        // Se os hooks estão instalados eles já registram; aqui garantimos o estado.
+                        // If hooks are installed they already log this; here we just ensure the state.
                         if s.state != AgentState::Waiting {
                             s.set_state(tool_state(name));
                         }
@@ -152,13 +152,13 @@ fn finish(world: &Arc<Mutex<World>>, repaint: &Repaint, sid: &str, res: Result<S
                 }
                 s.set_state(AgentState::Done);
                 if s.activity.is_empty() || s.activity == "..." {
-                    s.say("pronto!");
+                    s.say(crate::i18n::t("done"));
                 }
             }
             Err(e) => {
                 s.log(LogKind::Error, &e);
                 s.set_state(AgentState::Error);
-                s.say("deu ruim :(");
+                s.say(crate::i18n::t("oops"));
             }
         }
     }

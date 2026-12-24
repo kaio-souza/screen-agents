@@ -1,6 +1,7 @@
-//! Loop de UI: painel de controle, janelas dos pets e janela de detalhes.
+//! UI loop: control panel, pet windows and the details window.
 
 use crate::config::Config;
+use crate::i18n::t as tr;
 use crate::pet::{Bounds, Pet};
 use crate::server::Repaint;
 use crate::sprites::Sheet;
@@ -23,14 +24,15 @@ struct NewAgentForm {
     mode: usize,
 }
 
-/// O que a UI precisa de uma sessão num frame (copiado para fora do lock).
+/// What the UI needs from a session for one frame (copied out of the lock).
 struct View {
     id: String,
     project: String,
     state: AgentState,
     bubble: Option<String>,
     perm: Option<(u64, String, usize)>,
-    minis: usize,
+    /// State of each subagent (one mini-pet each).
+    minis: Vec<AgentState>,
     color: Color32,
 }
 
@@ -39,12 +41,12 @@ pub struct App {
     config: Arc<Mutex<Config>>,
     repaint: Repaint,
     sheet: Sheet,
-    /// Uma textura por tom de corpo (sprites::SHADES).
+    /// One texture per body shade (sprites::SHADES).
     textures: Vec<TextureHandle>,
     pets: Vec<Pet>,
     hovered: HashMap<String, f64>,
     drag_grab: HashMap<String, Vec2>,
-    /// Frames desde que o balão de cada pet apareceu.
+    /// Frames since each pet's bubble appeared.
     bubble_frames: HashMap<String, u32>,
     last_frame: Option<std::time::Instant>,
     selected: Option<String>,
@@ -58,22 +60,47 @@ pub struct App {
     monitor: Vec2,
 }
 
-/// Primeira execução (ou binário movido): instala/atualiza hooks e autostart
-/// sozinho, para não exigir nenhum comando. Devolve um aviso para o painel.
+/// First run (or moved binary): installs/updates the hooks and autostart on
+/// its own so no command is needed. Returns a notice for the panel.
 fn startup_setup(cfg: &Config) -> Option<String> {
     let mut msgs = vec![];
     if cfg.manage_hooks && !crate::hooks_install::is_current() {
         match crate::hooks_install::apply(true) {
-            Ok(_) => msgs.push("Hooks do Claude Code instalados. Abra (ou reinicie) uma sessão do Claude Code para ver seu pet.".to_string()),
-            Err(e) => msgs.push(format!("Não consegui instalar os hooks: {e}")),
+            Ok(_) => msgs.push("Claude Code hooks installed. Open (or restart) a Claude Code session to see your pet.".to_string()),
+            Err(e) => msgs.push(format!("Could not install the hooks: {e}")),
         }
     }
-    if cfg.autostart {
-        if let Err(e) = crate::autostart::set(true) {
+    if cfg.autostart
+        && let Err(e) = crate::autostart::set(true) {
             msgs.push(format!("autostart: {e}"));
         }
+    for m in &msgs {
+        crate::applog::line(m);
     }
     (!msgs.is_empty()).then(|| msgs.join("\n"))
+}
+
+/// Mini-pet animation for the subagent's state.
+fn mini_anim(st: AgentState) -> &'static str {
+    match st {
+        AgentState::Reading => "read",
+        AgentState::Editing => "edit",
+        AgentState::Bash | AgentState::Working => "typing",
+        AgentState::Error => "error",
+        AgentState::Thinking | AgentState::Delegating => "think",
+        _ => "idle",
+    }
+}
+
+/// Color that identifies the pet in the panel: its body shade (or the project
+/// color when the art uses tint).
+fn pet_color(pets: &[Pet], id: &str, cwd: &str, tint: bool) -> Color32 {
+    if tint {
+        return project_color(cwd);
+    }
+    let shade = pets.iter().find(|p| p.session_id == id).map(|p| p.shade).unwrap_or(0);
+    let [r, g, b] = crate::sprites::body_color(shade);
+    Color32::from_rgb(r, g, b)
 }
 
 pub fn project_color(cwd: &str) -> Color32 {
@@ -94,7 +121,7 @@ impl App {
             let mut w = world.lock().unwrap();
             let n = crate::discovery::scan(&mut w, std::time::Duration::from_secs(600));
             if n > 0 {
-                w.notice = Some(format!("{n} sessão(ões) recente(s) encontrada(s) pelos transcripts"));
+                w.notice = Some(format!("{n} recent session(s) found via transcripts"));
             }
         }
         if demo {
@@ -153,20 +180,20 @@ impl App {
         }
     }
 
-    /// Sincroniza pets com sessões e monta as views do frame.
+    /// Syncs pets with sessions and builds this frame's views.
     fn sync(&mut self, cfg: &Config) -> Vec<View> {
         let size = (self.sheet.meta.frame_w as f32 * cfg.scale).round();
         let bounds = self.bounds(cfg);
         let mut w = self.world.lock().unwrap();
         w.tick();
-        // Pets que terminaram de sair levam a sessão junto.
+        // Pets that finished leaving take their session with them.
         let gone: Vec<String> = self.pets.iter().filter(|p| p.gone).map(|p| p.session_id.clone()).collect();
         w.sessions.retain(|s| !gone.contains(&s.id));
         let visible: Vec<&crate::world::Session> = w.sessions.iter().filter(|s| !s.hidden).take(cfg.max_pets).collect();
         self.pets.retain(|p| visible.iter().any(|s| s.id == p.session_id));
         for s in &visible {
             if !self.pets.iter().any(|p| p.session_id == s.id) {
-                // Tom menos usado entre os pets atuais (não misturar vários).
+                // Least-used shade among current pets (so several don't blend together).
                 let n = crate::sprites::SHADES.len();
                 let shade = (0..n).min_by_key(|i| (self.pets.iter().filter(|p| p.shade == *i).count(), *i)).unwrap_or(0);
                 let mut pet = Pet::new(&s.id, bounds, size);
@@ -194,10 +221,10 @@ impl App {
                 } else if s.activity.is_empty() {
                     None
                 } else if s.state == AgentState::Waiting {
-                    // precisa de algo
+                    // needs something
                     Some(s.activity.clone())
                 } else if fresh && matches!(s.state, AgentState::Done | AgentState::Error) {
-                    // terminou com uma resposta (ou falhou)
+                    // finished with an answer (or failed)
                     Some(s.activity.clone())
                 } else {
                     None
@@ -208,7 +235,7 @@ impl App {
                     state: s.state,
                     bubble,
                     perm,
-                    minis: s.subagents.len(),
+                    minis: s.subagents.iter().map(|a| a.state).collect(),
                     color: project_color(&s.cwd),
                 }
             })
@@ -223,7 +250,7 @@ impl App {
                 p.tick(dt, v.state, bounds, cfg.sleep_enabled, celebrate);
             }
         }
-        // Cumprimentos entre pets.
+        // Pets greeting each other.
         let n = self.pets.len();
         for i in 0..n {
             for j in i + 1..n {
@@ -242,21 +269,21 @@ impl App {
         let ppp = ctx.pixels_per_point();
         let s = self.pets[idx].size;
         let mini = s * 0.5;
-        let mini_cols = v.minis.min(4).div_ceil(2) as f32;
-        // A janela do pet tem tamanho fixo (só muda com subagentes): redimensionar
-        // janelas transparentes no XWayland mostra um frame preto e o WM
-        // às vezes ignora o reposicionamento. O balão vive numa janela própria.
+        let mini_cols = v.minis.len().min(4).div_ceil(2) as f32;
+        // The pet window has a fixed size (it only changes with subagents): resizing
+        // transparent windows on XWayland shows a black frame and the WM sometimes
+        // ignores the move. The bubble lives in its own window.
         let w = (s + 2.0 * mini_cols * mini).ceil();
         let h = s.ceil();
 
-        // Arrasto pelo ponteiro global (ver cursor.rs).
+        // Drag using the global pointer (see cursor.rs).
         let grab = self.drag_grab.get(&v.id).copied();
         let mut new_grab = grab;
         if let Some(off) = grab {
             match crate::cursor::query(ppp) {
                 Some(ptr) if ptr.primary_down => self.pets[idx].drag_to(ptr.pos - off, t),
                 Some(_) => {
-                    // soltou (mesmo que o evento tenha ido para outra janela)
+                    // released (even if the event went to another window)
                     self.pets[idx].release();
                     new_grab = None;
                 }
@@ -284,7 +311,7 @@ impl App {
             .with_position(win_pos);
         let vid = ViewportId::from_hash_of(("pet", &v.id));
 
-        // Reaplica o nível always-on-top periodicamente (alguns WMs perdem).
+        // Re-apply always-on-top periodically (some WMs drop it).
         if t - self.last_level > 5.0 {
             ctx.send_viewport_cmd_to(vid, ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
         }
@@ -311,23 +338,23 @@ impl App {
             let uv = Rect::from_min_max(pos2(u0, row as f32 * fh / ih), pos2(u1, (row as f32 + 1.0) * fh / ih));
             painter.image(tex, sprite, uv, tint);
 
-            // Mini-pets (subagentes).
-            let (mrow, mf) = sheet.frame_at("typing", pet.anim_t + 0.3);
-            let muv = Rect::from_min_max(
-                pos2(mf as f32 * fw / iw, mrow as f32 * fh / ih),
-                pos2((mf as f32 + 1.0) * fw / iw, (mrow as f32 + 1.0) * fh / ih),
-            );
-            for i in 0..v.minis.min(4) {
+            // Mini-pets (subagents), each animated for its own state.
+            for (i, st) in v.minis.iter().take(4).enumerate() {
+                let (mrow, mf) = sheet.frame_at(mini_anim(*st), pet.anim_t + 0.3 * i as f32);
+                let muv = Rect::from_min_max(
+                    pos2(mf as f32 * fw / iw, mrow as f32 * fh / ih),
+                    pos2((mf as f32 + 1.0) * fw / iw, (mrow as f32 + 1.0) * fh / ih),
+                );
                 let slot = (i / 2 + 1) as f32;
                 let x = if i % 2 == 0 { sprite.min.x - slot * mini } else { sprite.max.x + (slot - 1.0) * mini };
                 let r = Rect::from_min_size(pos2(x, h - mini), vec2(mini, mini));
                 painter.image(tex, r, muv, tint.gamma_multiply(0.9));
             }
-            if v.minis > 4 {
-                painter.text(pos2(sprite.max.x, h - mini - 2.0), Align2::LEFT_BOTTOM, format!("+{}", v.minis - 4), FontId::proportional(11.0), Color32::WHITE);
+            if v.minis.len() > 4 {
+                painter.text(pos2(sprite.max.x, h - mini - 2.0), Align2::LEFT_BOTTOM, format!("+{}", v.minis.len() - 4), FontId::proportional(11.0), Color32::WHITE);
             }
 
-            // Interação com o sprite.
+            // Sprite interaction.
             let resp = ui.interact(sprite, ui.scope_id().with(("pet-sprite", &v.id)), Sense::click_and_drag());
             hovered = resp.hovered();
             if resp.drag_started() && new_grab.is_none() {
@@ -337,12 +364,11 @@ impl App {
                     new_grab = Some(r.min + l.to_vec2() - pet.pos);
                 }
             }
-            // Sem X11 (Windows/macOS): segue o ponteiro pelo evento local.
-            if resp.dragged() && crate::cursor::query(ppp).is_none() {
-                if let (Some(l), Some(r), Some(off)) = (ui.input(|i| i.pointer.latest_pos()), ui.input(|i| i.viewport().inner_rect), new_grab) {
+            // Without X11 (Windows/macOS): follow the pointer through local events.
+            if resp.dragged() && crate::cursor::query(ppp).is_none()
+                && let (Some(l), Some(r), Some(off)) = (ui.input(|i| i.pointer.latest_pos()), ui.input(|i| i.viewport().inner_rect), new_grab) {
                     pet.drag_to(r.min + l.to_vec2() - off, t);
                 }
-            }
             if resp.drag_stopped() && pet.dragging {
                 pet.release();
                 new_grab = None;
@@ -358,7 +384,7 @@ impl App {
             }
         });
 
-        // Balão (janela própria, acima do pet; escondido durante o arrasto).
+        // Bubble (its own window, above the pet; hidden while dragging).
         let has_bubble = (v.bubble.is_some() || v.perm.is_some()) && !self.pets[idx].dragging;
         let frames = self.bubble_frames.entry(v.id.clone()).or_insert(0);
         if has_bubble {
@@ -367,7 +393,7 @@ impl App {
             let bw = BUBBLE_W;
             let bx = (sprite_center_x - bw / 2.0).clamp(0.0, (self.monitor.x - bw).max(0.0)).round();
             let by = (win_pos.y - bh).max(0.0).round();
-            // Nasce invisível e só aparece com conteúdo já desenhado (sem frame preto).
+            // Created invisible and shown only once drawn (no black frame).
             let bbuilder = base
                 .with_title(format!("screen-agent-bubble {}", v.project))
                 .with_inner_size([bw, bh])
@@ -382,7 +408,7 @@ impl App {
                 let br = Rect::from_min_size(pos2(2.0, 2.0), vec2(bw - 4.0, bh - 10.0));
                 draw_bubble(painter, br, tail);
                 let text = v.perm.as_ref().map(|(_, s, n)| {
-                    if *n > 1 { format!("posso? {s}  (+{})", n - 1) } else { format!("posso? {s}") }
+                    if *n > 1 { format!("{} {s}  (+{})", tr("may_i"), n - 1) } else { format!("{} {s}", tr("may_i")) }
                 });
                 let text = text.or_else(|| v.bubble.clone()).unwrap_or_default();
                 let galley = painter.layout(text, FontId::proportional(12.5), Color32::from_rgb(30, 30, 40), br.width() - 16.0);
@@ -392,13 +418,13 @@ impl App {
                     let y = br.max.y - 30.0;
                     let b = (br.width() - 24.0) / 3.0;
                     let mk = |i: f32| Rect::from_min_size(pos2(br.min.x + 6.0 + i * (b + 6.0), y), vec2(b, 24.0));
-                    if ui.put(mk(0.0), egui::Button::new("Permitir").fill(Color32::from_rgb(70, 160, 90))).clicked() {
+                    if ui.put(mk(0.0), egui::Button::new(tr("allow")).fill(Color32::from_rgb(70, 160, 90))).clicked() {
                         action = Some(PetAction::Answer(*pid, Decision::Allow));
                     }
-                    if ui.put(mk(1.0), egui::Button::new("Negar").fill(Color32::from_rgb(190, 70, 70))).clicked() {
+                    if ui.put(mk(1.0), egui::Button::new(tr("deny")).fill(Color32::from_rgb(190, 70, 70))).clicked() {
                         action = Some(PetAction::Answer(*pid, Decision::Deny));
                     }
-                    if ui.put(mk(2.0), egui::Button::new("Terminal")).clicked() {
+                    if ui.put(mk(2.0), egui::Button::new(tr("terminal"))).clicked() {
                         action = Some(PetAction::Answer(*pid, Decision::Terminal));
                     }
                 }
@@ -412,7 +438,7 @@ impl App {
             Some(g) => self.drag_grab.insert(v.id.clone(), g),
             None => self.drag_grab.remove(&v.id),
         };
-        // Hover com pequena tolerância (mover do pet para o balão não o fecha).
+        // Hover with a small grace period (moving from the pet to the bubble keeps it open).
         if hovered {
             self.hovered.insert(v.id.clone(), t);
         } else if self.hovered.get(&v.id).is_some_and(|&last| t - last > 0.3) {
@@ -427,7 +453,7 @@ impl App {
             Some(PetAction::TogglePin) => {
                 let p = &mut self.pets[idx];
                 p.pinned = !p.pinned;
-                let msg = if p.pinned { "fico parado aqui." } else { "livre de novo!" };
+                let msg = if p.pinned { tr("pinned") } else { tr("unpinned") };
                 if let Some(s) = self.world.lock().unwrap().get_mut(&v.id) {
                     s.say(msg);
                 }
@@ -445,54 +471,53 @@ impl App {
             {
                 let w = self.world.lock().unwrap();
                 match &w.server_error {
-                    Some(e) => ui.colored_label(Color32::RED, format!("Servidor: {e}")),
-                    None => ui.label(format!("Servidor: {} • {} evento(s) recebidos", crate::config::hook_url(), w.events_received)),
+                    Some(e) => ui.colored_label(Color32::RED, format!("Server: {e}")),
+                    None => ui.label(format!("Server: {} • {} event(s) received", crate::config::hook_url(), w.events_received)),
                 };
                 if let Some(n) = &w.notice {
                     ui.label(n);
                 }
             }
             ui.horizontal(|ui| {
-                ui.label(if self.hooks_installed { "Hooks: instalados" } else { "Hooks: não instalados" });
-                let label = if self.hooks_installed { "Remover hooks" } else { "Instalar hooks" };
+                ui.label(if self.hooks_installed { "Hooks: installed" } else { "Hooks: not installed" });
+                let label = if self.hooks_installed { "Remove hooks" } else { "Install hooks" };
                 if ui.button(label).clicked() {
                     let add = !self.hooks_installed;
-                    cfg.manage_hooks = add; // removido à mão ⇒ não reinstalar sozinho
+                    cfg.manage_hooks = add; // removed by hand ⇒ do not reinstall automatically
                     self.status = match crate::hooks_install::apply(add) {
                         Ok(b) => format!(
-                            "{} (backup: {}). Reinicie as sessões do Claude Code para valer.",
-                            if add { "Hooks instalados" } else { "Hooks removidos" },
-                            b.map(|p| p.display().to_string()).unwrap_or("nenhum".into())
+                            "{} (backup: {}). Restart your Claude Code sessions for this to take effect.",
+                            if add { "Hooks installed" } else { "Hooks removed" },
+                            b.map(|p| p.display().to_string()).unwrap_or("none".into())
                         ),
-                        Err(e) => format!("Erro: {e}"),
+                        Err(e) => format!("Error: {e}"),
                     };
                     self.hooks_installed = crate::hooks_install::is_installed();
                 }
             });
             ui.separator();
 
-            ui.collapsing("Configurações", |ui| {
-                ui.checkbox(&mut cfg.approve_via_pet, "Aprovar permissões pelo pet");
-                ui.add(egui::Slider::new(&mut cfg.permission_timeout_s, 5..=90).text("timeout da permissão (s)"));
-                ui.add(egui::Slider::new(&mut cfg.scale, 1.0..=6.0).step_by(0.25).text("escala"));
-                if ui.checkbox(&mut cfg.autostart, "Abrir ao iniciar a sessão").changed() {
-                    if let Err(e) = crate::autostart::set(cfg.autostart) {
+            ui.collapsing("Settings", |ui| {
+                ui.checkbox(&mut cfg.approve_via_pet, "Approve permissions from the pet");
+                ui.add(egui::Slider::new(&mut cfg.permission_timeout_s, 5..=90).text("permission timeout (s)"));
+                ui.add(egui::Slider::new(&mut cfg.scale, 1.0..=6.0).step_by(0.25).text("scale"));
+                if ui.checkbox(&mut cfg.autostart, "Open at login").changed()
+                    && let Err(e) = crate::autostart::set(cfg.autostart) {
                         self.status = format!("autostart: {e}");
                     }
-                }
-                ui.add(egui::Slider::new(&mut cfg.floor_margin, 0.0..=200.0).text("margem do chão (px)"));
-                ui.add(egui::Slider::new(&mut cfg.max_pets, 1..=30).text("máx. de pets"));
-                ui.checkbox(&mut cfg.sleep_enabled, "Pets dormem quando ociosos");
+                ui.add(egui::Slider::new(&mut cfg.floor_margin, 0.0..=200.0).text("floor margin (px)"));
+                ui.add(egui::Slider::new(&mut cfg.max_pets, 1..=30).text("max pets"));
+                ui.checkbox(&mut cfg.sleep_enabled, "Pets sleep when idle");
             });
 
-            ui.collapsing("Novo agente (nativo)", |ui| {
+            ui.collapsing("New agent (native)", |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Pasta:");
+                    ui.label("Folder:");
                     ui.text_edit_singleline(&mut self.form.cwd);
                 });
                 ui.label("Prompt:");
                 ui.add(egui::TextEdit::multiline(&mut self.form.prompt).desired_rows(3).desired_width(f32::INFINITY));
-                egui::ComboBox::from_label("modo de permissão")
+                egui::ComboBox::from_label("permission mode")
                     .selected_text(crate::native::PERMISSION_MODES[self.form.mode])
                     .show_ui(ui, |ui| {
                         for (i, m) in crate::native::PERMISSION_MODES.iter().enumerate() {
@@ -500,10 +525,10 @@ impl App {
                         }
                     });
                 if crate::native::PERMISSION_MODES[self.form.mode] == "bypassPermissions" {
-                    ui.colored_label(Color32::YELLOW, "Atenção: o agente executa tudo sem pedir permissão.");
+                    ui.colored_label(Color32::YELLOW, "Warning: the agent runs everything without asking.");
                 }
                 let ok = !self.form.prompt.trim().is_empty() && std::path::Path::new(&self.form.cwd).is_dir();
-                if ui.add_enabled(ok, egui::Button::new("Criar agente")).clicked() {
+                if ui.add_enabled(ok, egui::Button::new("Create agent")).clicked() {
                     let id = uuid::Uuid::new_v4().to_string();
                     let req = crate::native::NativeRequest {
                         session_id: id.clone(),
@@ -516,31 +541,32 @@ impl App {
                         Ok(()) => {
                             self.form.prompt.clear();
                             self.selected = Some(id);
-                            "Agente criado.".into()
+                            "Agent created.".into()
                         }
-                        Err(e) => format!("Erro: {e}"),
+                        Err(e) => format!("Error: {e}"),
                     };
                 }
             });
             ui.separator();
 
-            ui.label("Sessões:");
+            ui.label("Sessions:");
             let mut select = None;
             let mut toggle_hidden = None;
             egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                 let w = self.world.lock().unwrap();
                 if w.sessions.is_empty() {
-                    ui.weak("Nenhuma sessão ainda. Instale os hooks e abra o Claude Code, ou crie um agente nativo.");
+                    ui.weak("No sessions yet. Open a Claude Code session, or create a native agent.");
                 }
                 for s in &w.sessions {
+                    let dot = pet_color(&self.pets, &s.id, &s.cwd, self.sheet.meta.tint);
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                        ui.painter().circle_filled(r.center(), 5.0, project_color(&s.cwd));
+                        ui.painter().circle_filled(r.center(), 5.0, dot);
                         let txt = format!("{} — {} [{}]{}", s.project, s.state.label(), s.origin.label(), if s.pending.is_empty() { "" } else { " (!)" });
                         if ui.selectable_label(self.selected.as_deref() == Some(&s.id), txt).clicked() {
                             select = Some(s.id.clone());
                         }
-                        if ui.small_button(if s.hidden { "mostrar" } else { "esconder" }).clicked() {
+                        if ui.small_button(if s.hidden { "show" } else { "hide" }).clicked() {
                             toggle_hidden = Some(s.id.clone());
                         }
                     });
@@ -550,14 +576,13 @@ impl App {
                 self.selected = Some(id);
                 self.confirm_adopt = false;
             }
-            if let Some(id) = toggle_hidden {
-                if let Some(s) = self.world.lock().unwrap().get_mut(&id) {
+            if let Some(id) = toggle_hidden
+                && let Some(s) = self.world.lock().unwrap().get_mut(&id) {
                     s.hidden = !s.hidden;
                 }
-            }
             ui.separator();
             ui.weak(&self.status);
-            ui.weak("Dica: arraste os pets, clique para detalhes, clique direito para fixar.");
+            ui.weak("Tip: drag the pets, click for details, right-click to pin.");
         });
         cfg.sanitize();
         if format!("{cfg:?}") != before {
@@ -572,13 +597,18 @@ impl App {
             self.selected = None;
             return;
         }
-        let builder = ViewportBuilder::default().with_title("Screen Agents — detalhes").with_inner_size([540.0, 660.0]);
+        let builder = ViewportBuilder::default().with_title("Screen Agents — details").with_inner_size([540.0, 660.0]);
         let mut close = false;
         let mut answer = None;
         let mut send = false;
         let mut adopt = false;
         let mut toggle_pin = false;
         let pinned = self.pets.iter().find(|p| p.session_id == sid).map(|p| p.pinned).unwrap_or(false);
+        let dot = {
+            let w = self.world.lock().unwrap();
+            let cwd = w.get(&sid).map(|s| s.cwd.clone()).unwrap_or_default();
+            pet_color(&self.pets, &sid, &cwd, self.sheet.meta.tint)
+        };
         let mode = crate::native::PERMISSION_MODES[self.form.mode];
         let message = &mut self.message;
         let confirm_adopt = &mut self.confirm_adopt;
@@ -593,62 +623,62 @@ impl App {
                 let Some(s) = w.get(&sid) else { return };
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 7.0, project_color(&s.cwd));
+                    ui.painter().circle_filled(r.center(), 7.0, dot);
                     ui.heading(&s.project);
                     ui.label(format!("— {}", s.state.label()));
                 });
                 egui::Grid::new("info").num_columns(2).show(ui, |ui| {
-                    ui.label("Pasta");
+                    ui.label("Folder");
                     ui.label(&s.cwd);
                     ui.end_row();
-                    ui.label("Sessão");
+                    ui.label("Session");
                     ui.label(&s.id);
                     ui.end_row();
-                    ui.label("Origem");
+                    ui.label("Origin");
                     ui.label(s.origin.label());
                     ui.end_row();
                     if !s.model.is_empty() {
-                        ui.label("Modelo");
+                        ui.label("Model");
                         ui.label(&s.model);
                         ui.end_row();
                     }
                     if !s.subagents.is_empty() {
-                        ui.label("Subagentes");
+                        ui.label("Subagents");
                         ui.label(s.subagents.iter().map(|a| format!("{}: {}", a.agent_type, a.activity)).collect::<Vec<_>>().join("\n"));
                         ui.end_row();
                     }
                 });
-                if ui.checkbox(&mut pinned.clone(), "Fixar o pet no lugar").changed() {
+                if ui.checkbox(&mut pinned.clone(), "Pin the pet in place").changed() {
                     toggle_pin = true;
                 }
 
                 for p in &s.pending {
                     ui.separator();
-                    ui.colored_label(Color32::YELLOW, format!("Permissão pendente: {}", p.tool));
+                    ui.colored_label(Color32::YELLOW, format!("Pending permission: {}", p.tool));
                     egui::ScrollArea::vertical().id_salt(("perm", p.id)).max_height(120.0).show(ui, |ui| {
                         ui.monospace(&p.detail);
                     });
                     ui.horizontal(|ui| {
-                        if ui.button("Permitir").clicked() {
+                        if ui.button(tr("allow")).clicked() {
                             answer = Some((p.id, Decision::Allow));
                         }
-                        if ui.button("Negar").clicked() {
+                        if ui.button(tr("deny")).clicked() {
                             answer = Some((p.id, Decision::Deny));
                         }
-                        if ui.button("Decidir no terminal").clicked() {
+                        if ui.button("Decide in the terminal").clicked() {
                             answer = Some((p.id, Decision::Terminal));
                         }
                     });
                 }
                 ui.separator();
-                ui.label("Histórico");
+                ui.label("History");
                 egui::ScrollArea::vertical().stick_to_bottom(true).max_height(ui.available_height() - 130.0).show(ui, |ui| {
                     for l in &s.log {
                         let (who, col) = match l.kind {
-                            LogKind::User => ("você", Color32::from_rgb(120, 180, 255)),
+                            LogKind::User => ("you", Color32::from_rgb(120, 180, 255)),
                             LogKind::Assistant => ("claude", Color32::from_rgb(230, 160, 110)),
-                            LogKind::Tool => ("ação", Color32::GRAY),
-                            LogKind::Error => ("erro", Color32::from_rgb(240, 90, 90)),
+                            LogKind::Tool => ("tool", Color32::GRAY),
+                            LogKind::Error => ("error", Color32::from_rgb(240, 90, 90)),
                             LogKind::Info => ("info", Color32::DARK_GRAY),
                         };
                         let ago = l.at.elapsed().as_secs();
@@ -661,24 +691,24 @@ impl App {
                 ui.separator();
                 match s.can_message() {
                     Ok(()) => {
-                        ui.add(egui::TextEdit::multiline(message).desired_rows(2).desired_width(f32::INFINITY).hint_text("mensagem para o agente (Ctrl+Enter envia)"));
+                        ui.add(egui::TextEdit::multiline(message).desired_rows(2).desired_width(f32::INFINITY).hint_text("message to the agent (Ctrl+Enter sends)"));
                         let ctrl_enter = ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
                         let via = match &s.origin {
                             Origin::Tmux(p) => format!("via tmux {p}"),
                             _ => format!("via claude --resume ({mode})"),
                         };
                         ui.horizontal(|ui| {
-                            if ui.button("Enviar").clicked() || ctrl_enter {
+                            if ui.button("Send").clicked() || ctrl_enter {
                                 send = true;
                             }
                             ui.weak(via);
                         });
                     }
                     Err(why) => {
-                        ui.weak(format!("Mensagens indisponíveis: {why}"));
+                        ui.weak(format!("Messages unavailable: {why}"));
                         if s.origin == Origin::Terminal {
-                            ui.checkbox(confirm_adopt, "Entendo: a sessão NÃO está mais aberta no terminal (senão as cópias divergem)");
-                            if ui.add_enabled(*confirm_adopt, egui::Button::new("Continuar como nativo")).clicked() {
+                            ui.checkbox(confirm_adopt, "I understand: the session is NO longer open in the terminal (otherwise the copies diverge)");
+                            if ui.add_enabled(*confirm_adopt, egui::Button::new("Continue as native")).clicked() {
                                 adopt = true;
                             }
                         }
@@ -693,11 +723,10 @@ impl App {
         if let Some((pid, d)) = answer {
             self.answer(&sid, pid, d);
         }
-        if toggle_pin {
-            if let Some(p) = self.pets.iter_mut().find(|p| p.session_id == sid) {
+        if toggle_pin
+            && let Some(p) = self.pets.iter_mut().find(|p| p.session_id == sid) {
                 p.pinned = !p.pinned;
             }
-        }
         if adopt {
             crate::messaging::adopt_as_native(&self.world, &sid);
             self.confirm_adopt = false;
@@ -707,7 +736,7 @@ impl App {
             if let Err(e) = crate::messaging::send(self.world.clone(), self.repaint.clone(), &sid, &text, mode) {
                 self.message = text;
                 if let Some(s) = self.world.lock().unwrap().get_mut(&sid) {
-                    s.log(LogKind::Error, format!("não enviado: {e}"));
+                    s.log(LogKind::Error, format!("not sent: {e}"));
                 }
             }
         }
@@ -744,13 +773,13 @@ fn draw_bubble(p: &egui::Painter, r: Rect, tail_x: f32) {
 
 impl eframe::App for App {
     fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] {
-        [0.0, 0.0, 0.0, 0.0] // janelas dos pets transparentes
+        [0.0, 0.0, 0.0, 0.0] // transparent pet windows
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        // Limitador: cada janela de pet movida gera eventos que pedem repaint,
-        // o que levaria o loop a centenas de fps. Dorme até o próximo frame.
+        // Limiter: every moved pet window produces events that request a repaint,
+        // which would push the loop to hundreds of fps. Sleep until the next frame.
         let dragging = self.pets.iter().any(|p| p.dragging);
         let cap = if dragging { 60.0 } else { 30.0 };
         if let Some(last) = self.last_frame {
@@ -764,11 +793,10 @@ impl eframe::App for App {
         let t = ctx.input(|i| i.time);
         let dt = if self.last_t == 0.0 { 1.0 / 30.0 } else { (t - self.last_t) as f32 };
         self.last_t = t;
-        if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
-            if m.x > 100.0 && m.y > 100.0 {
-                self.monitor = m; // G21: segue mudanças de resolução
+        if let Some(m) = ctx.input(|i| i.viewport().monitor_size)
+            && m.x > 100.0 && m.y > 100.0 {
+                self.monitor = m; // G21: follow resolution changes
             }
-        }
         let cfg = self.config.lock().unwrap().clone();
 
         let views = self.sync(&cfg);
@@ -792,7 +820,7 @@ impl eframe::App for App {
         if std::env::var_os("SCREEN_AGENTS_PROFILE").is_some() {
             eprintln!("frame {:.1} ms, dt {:.1} ms, pets {}", frame_start.elapsed().as_secs_f64() * 1e3, dt * 1e3, self.pets.len());
         }
-        // G22: 30 fps com animação; 8 fps se todos estão calmos.
+        // G22: 30 fps while animating; 8 fps when everyone is calm.
         let calm = self.pets.iter().all(|p| p.is_calm());
         let fps = if self.pets.is_empty() { 2.0 } else if calm { 8.0 } else { 30.0 };
         ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / fps));

@@ -1,4 +1,4 @@
-//! Servidor HTTP local que recebe os hooks `type: "http"` do Claude Code.
+//! Local HTTP server that receives the hook events forwarded by `screen-agents hook`.
 
 use crate::config::Config;
 use crate::world::{Decision, World};
@@ -15,19 +15,20 @@ pub fn decision_json(d: Decision) -> Value {
     match d {
         Decision::Allow => json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}),
         Decision::Deny => json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
-            "decision": {"behavior": "deny", "message": "Negado pelo usuário via Screen Agents"}}}),
+            "decision": {"behavior": "deny", "message": "Denied by the user via Screen Agents"}}}),
         Decision::Terminal => json!({}),
     }
 }
 
-/// Inicia o servidor numa thread. Erro de bind vai para `world.server_error` (G27).
+/// Starts the server on a thread. A bind error goes to `world.server_error` (G27).
 pub fn spawn(world: Arc<Mutex<World>>, config: Arc<Mutex<Config>>, repaint: Repaint) {
     let addr = format!("127.0.0.1:{}", crate::config::port());
     let server = match tiny_http::Server::http(&addr) {
         Ok(s) => s,
         Err(e) => {
-            let msg = format!("não consegui escutar em {addr}: {e} (outra instância aberta?)");
+            let msg = format!("could not listen on {addr}: {e} (another instance running?)");
             eprintln!("screen-agents: {msg}");
+            crate::applog::line(&msg);
             world.lock().unwrap().server_error = Some(msg);
             return;
         }
@@ -67,7 +68,7 @@ fn handle(mut req: tiny_http::Request, world: Arc<Mutex<World>>, config: Arc<Mut
         .iter()
         .find(|h| h.field.equiv("X-Tmux-Pane"))
         .map(|h| h.value.as_str().trim().to_string())
-        .filter(|v| v.starts_with('%')); // variável não definida chega vazia ou literal
+        .filter(|v| v.starts_with('%')); // an unset variable arrives empty or literal
     let mut body = String::new();
     if req.as_reader().take(MAX_BODY).read_to_string(&mut body).is_err() {
         return respond(req, 400, "{}".into());
@@ -90,9 +91,9 @@ fn handle(mut req: tiny_http::Request, world: Arc<Mutex<World>>, config: Arc<Mut
         w.remove_pending(&wait.session_id, wait.perm_id);
         if let Some(s) = w.get_mut(&wait.session_id) {
             let txt = match decision {
-                Decision::Allow => "permitido pelo pet",
-                Decision::Deny => "negado pelo pet",
-                Decision::Terminal => "decisão enviada ao terminal",
+                Decision::Allow => "allowed from the pet",
+                Decision::Deny => "denied from the pet",
+                Decision::Terminal => "decision sent to the terminal",
             };
             s.log(crate::world::LogKind::Info, txt);
         }

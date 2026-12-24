@@ -1,5 +1,6 @@
-//! Modelo de domínio: sessões do Claude Code e o que cada uma está fazendo.
+//! Domain model: Claude Code sessions and what each one is doing.
 
+use crate::i18n::t;
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -23,17 +24,17 @@ pub enum AgentState {
 impl AgentState {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Idle => "ocioso",
-            Self::Thinking => "pensando",
-            Self::Bash => "rodando comando",
-            Self::Reading => "lendo",
-            Self::Editing => "editando",
-            Self::Working => "trabalhando",
-            Self::Delegating => "delegando",
-            Self::Waiting => "esperando você",
-            Self::Error => "erro",
-            Self::Done => "terminou",
-            Self::Leaving => "saindo",
+            Self::Idle => "idle",
+            Self::Thinking => "thinking",
+            Self::Bash => "running a command",
+            Self::Reading => "reading",
+            Self::Editing => "editing",
+            Self::Working => "working",
+            Self::Delegating => "delegating",
+            Self::Waiting => "waiting for you",
+            Self::Error => "error",
+            Self::Done => "done",
+            Self::Leaving => "leaving",
         }
     }
 }
@@ -50,7 +51,7 @@ impl Origin {
         match self {
             Self::Terminal => "terminal".into(),
             Self::Tmux(p) => format!("tmux {p}"),
-            Self::Native => "nativo".into(),
+            Self::Native => "native".into(),
         }
     }
 }
@@ -81,6 +82,8 @@ pub struct SubAgent {
     pub id: String,
     pub agent_type: String,
     pub activity: String,
+    /// The subagent's own state (drives the mini-pet).
+    pub state: AgentState,
 }
 
 #[derive(Clone, Debug)]
@@ -108,7 +111,7 @@ pub struct Session {
     pub state: AgentState,
     pub state_since: Instant,
     pub last_event: Instant,
-    /// Texto do balão e quando foi definido.
+    /// Bubble text and when it was set.
     pub activity: String,
     pub activity_at: Instant,
     pub log: VecDeque<LogLine>,
@@ -188,13 +191,13 @@ impl Session {
 
     pub fn can_message(&self) -> Result<(), &'static str> {
         match &self.origin {
-            Origin::Native if self.native_busy => Err("o agente ainda está respondendo"),
+            Origin::Native if self.native_busy => Err("the agent is still answering"),
             Origin::Native | Origin::Tmux(_) => Ok(()),
-            Origin::Terminal => Err("sessão de terminal comum: rode o Claude dentro do tmux, ou use 'Continuar como nativo'"),
+            Origin::Terminal => Err("plain terminal session: run Claude inside tmux, or use 'Continue as native'"),
         }
     }
 
-    /// Estados que expiram sozinhos (Error → Thinking, Done → Idle).
+    /// States that expire on their own (Error → Thinking, Done → Idle).
     pub fn tick(&mut self) {
         let age = self.state_since.elapsed();
         match self.state {
@@ -208,23 +211,23 @@ impl Session {
     }
 }
 
-/// Resumo curto de uma chamada de ferramenta para o balão.
+/// Short summary of a tool call for the bubble.
 pub fn tool_summary(tool: &str, input: &Value) -> String {
     let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
     let file = |k: &str| project_name(s(k));
     match tool {
         "Bash" => format!("$ {}", one_line(s("command"), 80)),
-        "Read" | "NotebookRead" => format!("> lendo {}", file("file_path")),
+        "Read" | "NotebookRead" => format!("> reading {}", file("file_path")),
         "Edit" | "MultiEdit" | "NotebookEdit" => {
             let f = if s("file_path").is_empty() { file("notebook_path") } else { file("file_path") };
-            format!("* editando {f}")
+            format!("* editing {f}")
         }
-        "Write" => format!("* escrevendo {}", file("file_path")),
-        "Grep" => format!("> procurando \"{}\"", one_line(s("pattern"), 40)),
-        "Glob" => format!("> arquivos {}", one_line(s("pattern"), 40)),
+        "Write" => format!("* writing {}", file("file_path")),
+        "Grep" => format!("> searching \"{}\"", one_line(s("pattern"), 40)),
+        "Glob" => format!("> files {}", one_line(s("pattern"), 40)),
         "WebFetch" => format!("> web {}", one_line(s("url"), 50)),
-        "WebSearch" => format!("> pesquisando \"{}\"", one_line(s("query"), 40)),
-        "Task" | "Agent" => format!("delegando: {}", one_line(s("description"), 50)),
+        "WebSearch" => format!("> searching the web \"{}\"", one_line(s("query"), 40)),
+        "Task" | "Agent" => format!("delegating: {}", one_line(s("description"), 50)),
         t if t.starts_with("mcp__") => format!("{} ...", t.trim_start_matches("mcp__").replace("__", ":")),
         t => format!("{t} ..."),
     }
@@ -270,7 +273,7 @@ impl World {
                 s.cwd = cwd.into();
                 s.project = project_name(cwd);
             }
-            // Uma sessão de terminal que passa a reportar tmux é promovida (nativa nunca muda).
+            // A terminal session that starts reporting tmux gets promoted (native never changes).
             if let (Origin::Terminal, Origin::Tmux(_)) = (&s.origin, &origin) {
                 s.origin = origin;
             }
@@ -290,7 +293,7 @@ impl World {
         }
     }
 
-    /// Expira sessões mortas (G3) e estados temporários.
+    /// Expires dead sessions (G3) and temporary states.
     pub fn tick(&mut self) {
         for s in &mut self.sessions {
             s.tick();
@@ -301,8 +304,8 @@ impl World {
         });
     }
 
-    /// Aplica um evento de hook. Devolve um `PermissionWait` quando o chamador
-    /// deve segurar a resposta HTTP esperando a decisão do usuário.
+    /// Applies a hook event. Returns a `PermissionWait` when the caller must hold
+    /// the HTTP response while waiting for the user's decision.
     pub fn apply_hook(&mut self, v: &Value, tmux_pane: Option<String>, ask_user: bool) -> Option<PermissionWait> {
         self.events_received += 1;
         let gs = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -324,11 +327,16 @@ impl World {
             s.model = model;
         }
 
-        // G2: eventos de subagente atualizam o mini-pet, não o pai.
+        // G2: subagent events update the mini-pet, not the parent.
         if !agent_id.is_empty() && event != "SubagentStart" && event != "SubagentStop" && event != "PermissionRequest" {
             let summary = if tool.is_empty() { event.clone() } else { tool_summary(&tool, &input) };
             if let Some(sa) = s.subagents.iter_mut().find(|a| a.id == agent_id) {
                 sa.activity = summary;
+                sa.state = match event.as_str() {
+                    "PreToolUse" => tool_state(&tool),
+                    "PostToolUseFailure" => AgentState::Error,
+                    _ => AgentState::Thinking,
+                };
             }
             if s.state != AgentState::Waiting {
                 s.set_state(AgentState::Delegating);
@@ -339,8 +347,8 @@ impl World {
         match event.as_str() {
             "SessionStart" => {
                 s.set_state(AgentState::Idle);
-                s.log(LogKind::Info, format!("sessão iniciada ({})", gs("source")));
-                s.say("oi!");
+                s.log(LogKind::Info, format!("session started ({})", gs("source")));
+                s.say(t("hi"));
             }
             "UserPromptSubmit" => {
                 let p = gs("prompt");
@@ -361,24 +369,24 @@ impl World {
             }
             "PostToolUseFailure" => {
                 let e = gs("error");
-                s.log(LogKind::Error, format!("{tool} falhou: {e}"));
+                s.log(LogKind::Error, format!("{tool} failed: {e}"));
                 s.set_state(AgentState::Error);
-                s.say(format!("{tool} falhou"));
+                s.say(format!("{tool} failed"));
             }
             "PermissionDenied" => {
-                s.log(LogKind::Error, format!("permissão negada: {tool}"));
+                s.log(LogKind::Error, format!("permission denied: {tool}"));
                 s.set_state(AgentState::Error);
-                s.say("permissão negada");
+                s.say(t("denied"));
             }
             "StopFailure" => {
-                s.log(LogKind::Error, "a resposta falhou");
+                s.log(LogKind::Error, "the response failed");
                 s.set_state(AgentState::Error);
-                s.say("deu ruim :(");
+                s.say(t("oops"));
             }
             "Interrupt" => {
-                s.log(LogKind::Info, "interrompido");
+                s.log(LogKind::Info, "interrupted");
                 s.set_state(AgentState::Idle);
-                s.say("parei.");
+                s.say(t("stopped"));
             }
             "Notification" => {
                 let nt = gs("notification_type");
@@ -400,9 +408,9 @@ impl World {
             "SubagentStart" => {
                 let at = gs("agent_type");
                 if !s.subagents.iter().any(|a| a.id == agent_id) {
-                    s.subagents.push(SubAgent { id: agent_id, agent_type: at.clone(), activity: String::new() });
+                    s.subagents.push(SubAgent { id: agent_id, agent_type: at.clone(), activity: String::new(), state: AgentState::Thinking });
                 }
-                s.log(LogKind::Info, format!("subagente iniciado: {at}"));
+                s.log(LogKind::Info, format!("subagent started: {at}"));
                 s.set_state(AgentState::Delegating);
             }
             "SubagentStop" => {
@@ -417,22 +425,28 @@ impl World {
                     s.log(LogKind::Assistant, &m);
                     s.say(one_line(&m, 90));
                 } else {
-                    s.say("pronto!");
+                    s.say(t("done"));
                 }
                 s.subagents.clear();
                 s.set_state(AgentState::Done);
             }
             "SessionEnd" => {
-                s.log(LogKind::Info, format!("sessão encerrada ({})", gs("reason")));
+                s.log(LogKind::Info, format!("session ended ({})", gs("reason")));
                 s.set_state(AgentState::Leaving);
-                s.say("tchau!");
+                s.say(t("bye"));
             }
             "PermissionRequest" => {
-                let summary = tool_summary(&tool, &input);
+                let mut summary = tool_summary(&tool, &input);
+                // Request from a subagent: say which one.
+                if !agent_id.is_empty() {
+                    let who = s.subagents.iter().find(|a| a.id == agent_id).map(|a| a.agent_type.clone());
+                    let who = who.filter(|t| !t.is_empty()).unwrap_or_else(|| "subagent".into());
+                    summary = format!("[{who}] {summary}");
+                }
                 let detail = serde_json::to_string_pretty(&input).unwrap_or_default();
-                s.log(LogKind::Tool, format!("pede permissão: {summary}"));
+                s.log(LogKind::Tool, format!("asks permission: {summary}"));
                 s.set_state(AgentState::Waiting);
-                s.say(format!("posso? {summary}"));
+                s.say(format!("{} {summary}", t("may_i")));
                 if !ask_user {
                     return None;
                 }
@@ -449,12 +463,12 @@ impl World {
                 });
                 return Some(PermissionWait { session_id: sid, perm_id: id, rx });
             }
-            _ => {} // G6: eventos desconhecidos são ignorados
+            _ => {} // G6: unknown events are ignored
         }
         None
     }
 
-    /// Para testes manuais: cria uma pendência que ninguém está esperando.
+    /// For manual testing: creates a pending request nobody is waiting on.
     pub fn add_fake_permission(&mut self, sid: &str, tool: &str, summary: &str) {
         self.next_perm_id += 1;
         let id = self.next_perm_id;
@@ -462,7 +476,7 @@ impl World {
         if let Some(s) = self.get_mut(sid) {
             s.pending.push_back(PendingPermission { id, tool: tool.into(), summary: summary.into(), detail: summary.into(), tx });
             s.set_state(AgentState::Waiting);
-            s.say(format!("posso? {summary}"));
+            s.say(format!("{} {summary}", t("may_i")));
         }
     }
 }
@@ -470,6 +484,25 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subagent_has_own_state_and_permission_names_it() {
+        let mut w = World::default();
+        w.apply_hook(&ev("SessionStart", json!({})), None, true);
+        w.apply_hook(&ev("SubagentStart", json!({"agent_id":"a1","agent_type":"Explore"})), None, true);
+        w.apply_hook(&ev("PreToolUse", json!({"agent_id":"a1","tool_name":"Edit","tool_input":{"file_path":"/x/y.rs"}})), None, true);
+        assert_eq!(w.get("s1").unwrap().subagents[0].state, AgentState::Editing);
+        w.apply_hook(&ev("PostToolUse", json!({"agent_id":"a1","tool_name":"Edit"})), None, true);
+        assert_eq!(w.get("s1").unwrap().subagents[0].state, AgentState::Thinking);
+        let wait = w.apply_hook(
+            &ev("PermissionRequest", json!({"agent_id":"a1","tool_name":"Bash","tool_input":{"command":"ls"}})),
+            None,
+            true,
+        );
+        assert!(wait.is_some());
+        assert!(w.get("s1").unwrap().pending[0].summary.starts_with("[Explore] "));
+    }
+
     use serde_json::json;
 
     fn ev(name: &str, extra: Value) -> Value {
@@ -506,7 +539,7 @@ mod tests {
         assert_eq!(wait.rx.recv().unwrap(), Decision::Allow);
         w.remove_pending("s1", wait.perm_id);
         assert!(w.get("s1").unwrap().pending.is_empty());
-        // Desligado → não segura a resposta.
+        // Off → does not hold the response.
         assert!(w.apply_hook(&ev("PermissionRequest", json!({"tool_name":"Bash"})), None, false).is_none());
     }
 
@@ -517,7 +550,7 @@ mod tests {
         w.apply_hook(&ev("PreToolUse", json!({"agent_id":"a1","tool_name":"Grep","tool_input":{"pattern":"foo"}})), None, true);
         let s = w.get("s1").unwrap();
         assert_eq!(s.state, AgentState::Delegating);
-        assert_eq!(s.subagents[0].activity, "> procurando \"foo\"");
+        assert_eq!(s.subagents[0].activity, "> searching \"foo\"");
         w.apply_hook(&ev("SubagentStop", json!({"agent_id":"a1"})), None, true);
         assert!(w.get("s1").unwrap().subagents.is_empty());
     }

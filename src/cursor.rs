@@ -1,15 +1,15 @@
-//! Posição global do ponteiro, lida direto do servidor X (Linux/XWayland).
+//! Global pointer position, read straight from the X server (Linux/XWayland).
 //!
-//! Durante o arrasto a janela do pet se move junto com o mouse; calcular a
-//! posição global a partir de `posição da janela + posição local` usa uma
-//! posição de janela atrasada e faz o pet tremer/escapar do ponteiro. O X sabe
-//! a posição real, independente de qual janela está embaixo.
+//! While dragging, the pet window moves along with the mouse; computing the
+//! global position as `window position + local position` uses a stale window
+//! position and makes the pet jitter or slip away from the pointer. X knows the
+//! real position no matter which window is underneath.
 
 use eframe::egui::{pos2, Pos2};
 
 pub struct Pointer {
     pub pos: Pos2,
-    /// Botão esquerdo pressionado.
+    /// Left button is pressed.
     pub primary_down: bool,
 }
 
@@ -51,7 +51,7 @@ mod imp {
     }
 }
 
-/// Posição em pontos egui (`ppp` = pixels por ponto).
+/// Position in egui points (`ppp` = pixels per point).
 pub fn query(ppp: f32) -> Option<Pointer> {
     imp::query().map(|mut p| {
         p.pos = pos2(p.pos.x / ppp, p.pos.y / ppp);

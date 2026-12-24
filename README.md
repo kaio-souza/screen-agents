@@ -1,319 +1,361 @@
 # Screen Agents
 
-Um bichinho de pixel art na sua tela para cada sessão do **Claude Code**.
-Ele anda pelo desktop, muda de animação conforme o agente lê, edita ou roda
-comandos, mostra um balão quando precisa de você e deixa você **aprovar
-permissões** sem voltar ao terminal.
+A pixel-art pet on your screen for every **Claude Code** session. It walks
+around your desktop, changes animation as the agent reads, edits or runs
+commands, shows a bubble when it needs you, and lets you **approve permissions**
+without going back to the terminal.
 
-Linux (X11 e Wayland) • macOS • Windows — binário único em Rust.
+Linux (X11 and Wayland) • macOS • Windows — a single Rust binary.
 
-![Pets na tela](docs/img/pets.gif)
+![Pets on screen](docs/img/pets.gif)
 
-![Pedido de permissão no balão](docs/img/permissao.gif)
-
----
-
-## Sumário
-
-1. [Requisitos](#1-requisitos)
-2. [Instalação passo a passo](#2-instalação-passo-a-passo)
-3. [Primeiro uso](#3-primeiro-uso)
-4. [Usando no dia a dia](#4-usando-no-dia-a-dia)
-5. [Configurações](#5-configurações)
-6. [Atualizar](#6-atualizar)
-7. [Desinstalar](#7-desinstalar)
-8. [Problemas comuns](#8-problemas-comuns)
-9. [Personalizar a arte](#9-personalizar-a-arte)
-10. [Documentação técnica](#10-documentação-técnica)
+![A permission request in the bubble](docs/img/permission.gif)
 
 ---
 
-## 1. Requisitos
+## Contents
 
-| O quê | Por quê | Como conferir |
+1. [Requirements](#1-requirements)
+2. [Installation, step by step](#2-installation-step-by-step)
+3. [First use](#3-first-use)
+4. [Everyday use](#4-everyday-use)
+5. [Settings](#5-settings)
+6. [Updating](#6-updating)
+7. [Uninstalling](#7-uninstalling)
+8. [Troubleshooting](#8-troubleshooting)
+9. [Custom art](#9-custom-art)
+10. [Technical docs](#10-technical-docs)
+
+---
+
+## 1. Requirements
+
+| What | Why | How to check |
 |---|---|---|
-| **Claude Code** instalado | é ele que avisa o app do que cada agente está fazendo | `claude --version` |
-| **Rust** (1.85 ou mais novo) | para compilar o app | `cargo --version` |
-| **git** | para baixar o código | `git --version` |
-| Linux: um desktop com compositor (GNOME, KDE, XFCE…) | para o fundo dos pets ser transparente | qualquer desktop moderno já tem |
-| Opcional: **tmux** | para mandar mensagens a sessões abertas no terminal | `tmux -V` |
-
-Não tem Rust? Instale com um comando (Linux/macOS):
-
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
-
-No Windows, baixe o instalador em <https://rustup.rs>. Depois de instalar,
-**feche e abra o terminal** para o comando `cargo` passar a existir.
+| **Claude Code** | it tells the app what each agent is doing | `claude --version` |
+| Linux: a desktop with a compositor (GNOME, KDE, XFCE…) | so the pets' background is transparent | any modern desktop has one |
+| Only to build from source: **Rust** 1.85+ and **git** | to compile the app | `cargo --version`, `git --version` |
+| Optional: **tmux** | to send messages to sessions open in a terminal | `tmux -V` |
 
 ---
 
-## 2. Instalação passo a passo
+## 2. Installation, step by step
 
-**Passo 1 — Baixe o código**
+Pick **one** of the two options.
 
-```bash
-git clone https://github.com/kaio-souza/screen-agents.git
-cd screen-agents
-```
+### Option A — download a ready-made binary (easiest)
 
-**Passo 2 — Compile e instale**
+1. Open the [Releases page](https://github.com/kaio-souza/screen-agents/releases)
+   and download the file for your system:
 
-```bash
-cargo install --path .
-```
+   | System | File |
+   |---|---|
+   | Linux (x86_64) | `screen-agents-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+   | macOS, Apple Silicon (M1/M2/M3…) | `screen-agents-<version>-aarch64-apple-darwin.tar.gz` |
+   | macOS, Intel | `screen-agents-<version>-x86_64-apple-darwin.tar.gz` |
+   | Windows | `screen-agents-<version>-x86_64-pc-windows-msvc.zip` |
 
-Isso leva alguns minutos na primeira vez e coloca o executável em
-`~/.cargo/bin/screen-agents` (Windows: `%USERPROFILE%\.cargo\bin\screen-agents.exe`),
-uma pasta que o instalador do Rust já põe no seu `PATH`.
+2. Extract it and **move the folder somewhere permanent** — the hooks and
+   "open at login" point to wherever the executable lives. For example:
 
-> Instale assim (e não rodando direto de `target/release/`) para que o app
-> fique num lugar fixo: os hooks e o "abrir ao iniciar" apontam para o
-> caminho do executável.
+   ```bash
+   # Linux / macOS
+   tar xzf screen-agents-*.tar.gz
+   mkdir -p ~/.local/share && mv screen-agents-*/ ~/.local/share/screen-agents
+   ~/.local/share/screen-agents/screen-agents
+   ```
 
-**Passo 3 — Abra o app**
+   On Windows, extract the `.zip` into e.g. `C:\Users\<you>\AppData\Local\screen-agents\`
+   and double-click `screen-agents.exe`.
 
-```bash
-screen-agents
-```
+   > macOS may say the app is from an unidentified developer. Right-click the
+   > file → **Open** → **Open** (only needed the first time).
 
-Pronto, não há mais nada para configurar. Na primeira vez o app, sozinho:
+### Option B — build from source
 
-- liga-se ao Claude Code (adiciona hooks em `~/.claude/settings.json`, com
-  backup do arquivo anterior);
-- passa a abrir automaticamente quando você entra no computador.
+1. Install Rust if you don't have it (Linux/macOS):
 
-O painel do Screen Agents abre e mostra o aviso
-*"Hooks do Claude Code instalados…"*.
+   ```bash
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   ```
 
-**Passo 4 — Abra (ou reinicie) o Claude Code**
+   On Windows use the installer from <https://rustup.rs>. Then **close and
+   reopen the terminal** so the `cargo` command exists.
 
-Sessões que já estavam abertas **não** enxergam os hooks novos. Feche-as e
-abra de novo, ou simplesmente comece uma nova:
+2. Download the code and install:
+
+   ```bash
+   git clone https://github.com/kaio-souza/screen-agents.git
+   cd screen-agents
+   cargo install --path .
+   ```
+
+   This takes a few minutes the first time and puts the executable in
+   `~/.cargo/bin/` (Windows: `%USERPROFILE%\.cargo\bin\`), which is already on
+   your `PATH`.
+
+3. Run it:
+
+   ```bash
+   screen-agents
+   ```
+
+### What happens on the first run
+
+There is nothing else to configure. The app, on its own:
+
+- connects itself to Claude Code (adds hooks to `~/.claude/settings.json`,
+  backing up the previous file);
+- sets itself to open automatically when you log in.
+
+The Screen Agents panel opens with the notice *"Claude Code hooks installed…"*.
+
+### Last step — open (or restart) Claude Code
+
+Sessions that were already open do **not** see the new hooks. Close and reopen
+them, or just start a new one:
 
 ```bash
 claude
 ```
 
-Um pet cai do topo da tela e fica andando pela parte de baixo. 🎉
+A pet falls from the top of the screen and starts walking along the bottom. 🎉
 
-> Quer ver antes como fica, sem usar o Claude Code? Rode
-> `screen-agents --demo`: ele cria pets falsos em todos os estados.
-
----
-
-## 3. Primeiro uso
-
-| Você faz | O pet faz |
-|---|---|
-| Manda um prompt | pensa ("…" ou chapéu de mago) |
-| O agente roda comandos | digita no laptop (às vezes com café, fones ou `</>` saindo da tela) |
-| O agente lê arquivos ou pesquisa | usa a lupa (às vezes de detetive) |
-| O agente edita arquivos | martela ou escreve com lápis |
-| O agente pede permissão | pula e mostra um balão com botões |
-| O agente terminou | comemora e mostra o início da resposta |
-| Nada acontece por um tempo | anda, senta, toma café e depois dorme |
-
-Cada pet ganha um **tom de laranja diferente**, para você não confundir
-vários agentes. Subagentes aparecem como **mini-pets** ao lado do principal.
-
-![Todas as animações](docs/img/animacoes.gif)
+> Want to see it first, without Claude Code? Run `screen-agents --demo`: it
+> creates fake pets in every state.
 
 ---
 
-## 4. Usando no dia a dia
+## 3. First use
 
-### Gestos
-
-| Gesto | O que acontece |
+| You do | The pet does |
 |---|---|
-| Passar o mouse | Balão com projeto, estado e ação atual |
-| Arrastar | Leva o pet; soltar em movimento arremessa |
-| Clique | Abre a janela de **Detalhes** da sessão |
-| Clique direito | Fixa o pet no lugar (clique direito de novo para soltar) |
+| Send a prompt | thinks ("…" or a wizard hat) |
+| The agent runs commands | types on its laptop (sometimes with coffee, headphones, or `</>` rising from the screen) |
+| The agent reads files or searches | uses a magnifying glass (sometimes as a detective) |
+| The agent edits files | hammers or writes with a pencil |
+| The agent asks for permission | jumps and shows a bubble with buttons |
+| The agent finishes | celebrates and shows the start of the answer |
+| Nothing happens for a while | wanders, sits, drinks coffee, then sleeps |
 
-### Balões
+Each pet gets a **different shade of orange** so you can tell several agents
+apart. Subagents show up as **mini-pets** next to the main one, each animated for
+what it is doing.
 
-O balão só aparece quando importa, para não ocupar sua tela:
-
-- quando você passa o mouse;
-- quando o agente **precisa de você** (permissão ou esperando resposta);
-- por alguns segundos quando o agente **termina** ou dá **erro**.
-
-### Aprovar permissões pelo pet
-
-Quando o Claude Code pede permissão (ex.: rodar um comando), o pet mostra:
-
-- **Permitir** — libera e o agente continua;
-- **Negar** — recusa;
-- **Terminal** — devolve a pergunta para o diálogo normal do terminal.
-
-Se você não responder em 60 s (configurável), a pergunta volta para o
-terminal. Se o app estiver fechado, nada muda: o Claude Code pergunta no
-terminal como sempre.
-
-### Janela de Detalhes
-
-Clique num pet para ver o histórico da sessão (seus prompts, ferramentas,
-respostas e erros), a permissão pendente completa e uma caixa para **mandar
-mensagem** ao agente:
-
-| Onde a sessão roda | Mensagens |
-|---|---|
-| Dentro do **tmux** | ✅ o texto é digitado no prompt da sessão |
-| Criada pelo painel (**Novo agente**) | ✅ |
-| Terminal comum | ❌ — use tmux, ou "Continuar como nativo" depois de fechar a sessão no terminal |
-
-### Painel
-
-O painel lista as sessões, deixa esconder/mostrar pets e criar agentes novos
-(**Novo agente**: escolha a pasta, o prompt e o modo de permissão).
-
-![Painel](docs/img/painel.png)
-
-Fechar o painel encerra o app. Os pets somem sozinhos quando a sessão termina
-(ou depois de 3 h sem nenhum sinal dela).
+![Every animation](docs/img/animations.gif)
 
 ---
 
-## 5. Configurações
+## 4. Everyday use
 
-No painel, abra **Configurações**:
+### Gestures
 
-| Opção | Padrão | O que faz |
+| Gesture | What happens |
+|---|---|
+| Hover | Bubble with project, state and current action |
+| Drag | Moves the pet; releasing while moving throws it |
+| Click | Opens the session's **Details** window |
+| Right-click | Pins the pet in place (right-click again to release) |
+
+### Bubbles
+
+The bubble only appears when it matters, so it doesn't take over your screen:
+
+- when you hover the pet;
+- when the agent **needs you** (permission or waiting for an answer);
+- for a few seconds when the agent **finishes** or hits an **error**.
+
+### Approving permissions from the pet
+
+When Claude Code asks for permission (e.g. to run a command), the pet shows:
+
+- **Allow** — the agent goes on;
+- **Deny** — refuses;
+- **Terminal** — sends the question back to the normal terminal dialog.
+
+If a subagent asked, the bubble says which one (`[Explore] …`). If you don't
+answer within 60 s (configurable) the question goes back to the terminal. If the
+app is closed nothing changes: Claude Code asks in the terminal as always.
+
+The pet's words and these buttons follow your **system language** (English,
+Portuguese, Spanish, French or German; anything else falls back to English).
+Override it with `SCREEN_AGENTS_LANG=pt` (for example). The panel is in English.
+
+### Details window
+
+Click a pet to see the session history (your prompts, tools, answers and
+errors), the full pending permission, and a box to **send a message** to the
+agent:
+
+| Where the session runs | Messages |
+|---|---|
+| Inside **tmux** | ✅ the text is typed into the session's prompt |
+| Created from the panel (**New agent**) | ✅ |
+| Plain terminal | ❌ — use tmux, or "Continue as native" after closing the session in the terminal |
+
+### Panel
+
+The panel lists sessions, lets you hide/show pets and create new agents
+(**New agent**: pick a folder, a prompt and a permission mode).
+
+![Panel](docs/img/panel.png)
+
+Closing the panel quits the app. Pets leave on their own when their session
+ends (or after 3 h without any sign of it).
+
+---
+
+## 5. Settings
+
+In the panel, open **Settings**:
+
+| Option | Default | What it does |
 |---|---|---|
-| Aprovar permissões pelo pet | ligado | desligado ⇒ toda permissão vai direto para o terminal |
-| Timeout da permissão | 60 s | quanto tempo o pet espera sua resposta |
-| Escala | 2,5 | tamanho dos pets (32 px × escala) |
-| Margem do chão | 48 px | espaço para a barra de tarefas / dock |
-| Máximo de pets | 12 | excedentes ficam só no painel |
-| Pets dormem quando ociosos | ligado | |
-| Abrir ao iniciar a sessão | ligado | abre o app quando você entra no computador |
+| Approve permissions from the pet | on | off ⇒ every permission goes straight to the terminal |
+| Permission timeout | 60 s | how long the pet waits for your answer |
+| Scale | 2.5 | pet size (32 px × scale) |
+| Open at login | on | starts the app when you log in |
+| Floor margin | 48 px | room for the taskbar / dock |
+| Max pets | 12 | extra pets only appear in the panel |
+| Pets sleep when idle | on | |
 
-As configurações ficam em `~/.config/screen-agents/config.json`
+Settings live in `~/.config/screen-agents/config.json`
 (macOS: `~/Library/Application Support/screen-agents/`, Windows: `%APPDATA%\screen-agents\`).
 
-Variáveis de ambiente (opcionais):
+Environment variables (optional):
 
-| Variável | Para quê |
+| Variable | Purpose |
 |---|---|
-| `SCREEN_AGENTS_PORT` | trocar a porta local (padrão 47777) |
-| `SCREEN_AGENTS_ASSETS` | usar outra pasta de sprites |
-| `SCREEN_AGENTS_CLAUDE` | caminho do executável `claude`, se não estiver no `PATH` |
-| `SCREEN_AGENTS_PROFILE=1` | imprime o tempo de cada frame (diagnóstico) |
+| `SCREEN_AGENTS_LANG` | language of the pet's words and buttons (`en`, `pt`, `es`, `fr`, `de`) |
+| `SCREEN_AGENTS_PORT` | use another local port (default 47777) |
+| `SCREEN_AGENTS_ASSETS` | use another sprite folder |
+| `SCREEN_AGENTS_CLAUDE` | path to the `claude` executable if it is not on the `PATH` |
+| `SCREEN_AGENTS_PROFILE=1` | print each frame's time (diagnostics) |
 
 ---
 
-## 6. Atualizar
+## 6. Updating
 
-```bash
-cd screen-agents
-git pull
-cargo install --path .
-```
+- **Binary:** download the new release and replace the old folder (same place).
+- **From source:**
 
-Feche o app (fechando o painel) e abra de novo com `screen-agents`.
+  ```bash
+  cd screen-agents
+  git pull
+  cargo install --path .
+  ```
 
----
-
-## 7. Desinstalar
-
-1. No painel, clique em **Remover hooks** (ou rode `screen-agents uninstall-hooks`).
-   Só as entradas do Screen Agents saem do `settings.json`; seus outros hooks ficam.
-2. Em **Configurações**, desmarque **Abrir ao iniciar a sessão**.
-3. Feche o app e remova o executável:
-
-   ```bash
-   cargo uninstall screen-agents
-   ```
-
-4. (Opcional) Apague as configurações: `rm -r ~/.config/screen-agents`.
+Then close the app (close the panel) and open it again.
 
 ---
 
-## 8. Problemas comuns
+## 7. Uninstalling
 
-**Nenhum pet aparece**
-1. O app está aberto? O painel "Screen Agents" deve estar visível (ou rode `screen-agents`).
-2. Você reiniciou a sessão do Claude Code depois de instalar? Sessões antigas não mandam eventos.
-3. Confira se o app está recebendo eventos:
+1. In the panel, click **Remove hooks** (or run `screen-agents uninstall-hooks`).
+   Only Screen Agents' entries leave `settings.json`; your other hooks stay.
+2. In **Settings**, untick **Open at login**.
+3. Close the app and delete it: the folder you extracted, or
+   `cargo uninstall screen-agents`.
+4. (Optional) Delete the settings and log: `~/.config/screen-agents` and
+   `~/.cache/screen-agents`.
+
+---
+
+## 8. Troubleshooting
+
+**No pet shows up**
+1. Is the app open? The "Screen Agents" panel should be visible (or run `screen-agents`).
+2. Did you restart your Claude Code session after installing? Old sessions don't send events.
+3. Check that the app is receiving events:
    ```bash
    curl localhost:47777/health
    ```
-   `"events"` deve aumentar enquanto o agente trabalha.
-4. No painel, veja se aparece "Hooks: instalados".
+   `"events"` should go up while the agent works.
+4. In the panel, check that it says "Hooks: installed".
 
-**Erro de porta no painel ("Servidor: …")**
-Outra cópia do app já está aberta (por exemplo, a do "abrir ao iniciar").
-Feche uma delas. Se a porta 47777 for usada por outro programa, defina
-`SCREEN_AGENTS_PORT` **no ambiente do sistema** (para o app e para o Claude Code
-enxergarem o mesmo valor).
+**Port error in the panel ("Server: …")**
+Another copy of the app is already open (for example the one started at login).
+Close one of them. If another program uses port 47777, set
+`SCREEN_AGENTS_PORT=47778` permanently in your user environment (so the copy
+started at login sees it too) and reopen the app; the hooks are updated to the
+new port automatically.
 
-**Pets com fundo preto (Linux)**
-Seu desktop está sem compositor. Ative os efeitos/compositor do seu ambiente gráfico.
+**Pets with a black background (Linux)**
+Your desktop has no compositor. Turn on your desktop environment's
+effects/compositing.
 
-**macOS: "claude não encontrado" ao mandar mensagens**
-Apps abertos pelo Finder não herdam o `PATH` do terminal. Defina
-`SCREEN_AGENTS_CLAUDE` com o caminho de `which claude`.
+**macOS: "claude not found" when sending messages**
+Apps opened from Finder don't inherit the terminal `PATH`. Set
+`SCREEN_AGENTS_CLAUDE` to the output of `which claude`.
 
-**Mudei o executável de lugar**
-Abra o app de novo: ele percebe e atualiza os hooks e o "abrir ao iniciar".
+**I moved the executable**
+Open the app again: it notices and updates the hooks and "open at login".
 
-**Prefiro responder permissões no terminal**
-Desligue *Aprovar permissões pelo pet* em Configurações.
+**I'd rather answer permissions in the terminal**
+Turn off *Approve permissions from the pet* in Settings.
+
+**The app closed by itself**
+Look at the log: `~/.cache/screen-agents/screen-agents.log`
+(macOS `~/Library/Caches/screen-agents/`, Windows `%LOCALAPPDATA%\screen-agents\`).
+Errors and crashes are recorded there — please attach it to an issue.
 
 ---
 
-## 9. Personalizar a arte
+## 9. Custom art
 
-Os sprites ficam em `assets/` (`spritesheet.png` + `animations.json`) e são
-lidos ao abrir o app — dá para trocar sem recompilar. Para gerar de novo o
-mascote padrão:
+Sprites are a `spritesheet.png` + `animations.json` pair, read when the app
+starts — no recompiling. Put your own in `~/.config/screen-agents/assets/`
+(macOS `~/Library/Application Support/screen-agents/assets/`, Windows
+`%APPDATA%\screen-agents\assets\`). To start from the default mascot:
 
 ```bash
-screen-agents gen-sprites assets
+screen-agents gen-sprites ~/.config/screen-agents/assets
 ```
 
-Cada animação pode ter **variantes** (`typing@2`, `typing@3`…) que o app sorteia.
-Formato completo em [docs/05-sprites.md](docs/05-sprites.md).
+Each animation can have **variants** (`typing@2`, `typing@3`…) that the app
+picks at random. Full format in [docs/05-sprites.md](docs/05-sprites.md).
 
 ---
 
-## 10. Documentação técnica
+## 10. Technical docs
 
-1. [Visão geral](docs/01-visao-geral.md)
-2. [Arquitetura](docs/02-arquitetura.md)
+1. [Overview](docs/01-overview.md)
+2. [Architecture](docs/02-architecture.md)
 3. [Hooks](docs/03-hooks.md)
-4. [Estados e animações](docs/04-estados-e-animacoes.md)
+4. [States and animations](docs/04-states-and-animations.md)
 5. [Sprites](docs/05-sprites.md)
-6. [Interação](docs/06-interacao.md)
-7. [Plataformas](docs/07-plataformas.md)
-8. [Revisão de gaps](docs/08-revisao-de-gaps.md)
+6. [Interaction](docs/06-interaction.md)
+7. [Platforms](docs/07-platforms.md)
+8. [Gap review](docs/08-gap-review.md)
 
-### Desenvolvimento
+### Development
 
 ```bash
-cargo test                          # modelo, física, sprites, merge de hooks
-cargo run --release -- --demo       # pets falsos em todos os estados
-curl localhost:47777/health         # estado do app em JSON
+cargo test                          # model, physics, sprites, hooks, forwarder, i18n
+cargo clippy --all-targets          # lint (CI runs it with -D warnings)
+cargo run --release -- --demo       # fake pets in every state
+curl localhost:47777/health         # app state as JSON
 ```
 
-Comandos do executável:
+CI (`.github/workflows/ci.yml`) builds, tests and lints on Linux, macOS and
+Windows. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
+the binaries and attaches them to a GitHub Release.
+
+Executable commands:
 
 ```
-screen-agents                  abre o app
-screen-agents --demo           abre com pets de demonstração
-screen-agents gen-sprites DIR  gera o spritesheet padrão
-screen-agents hooks-snippet    mostra a configuração de hooks
-screen-agents install-hooks    instala os hooks manualmente
-screen-agents uninstall-hooks  remove os hooks
+screen-agents                   open the app
+screen-agents --demo            open with demo pets
+screen-agents gen-sprites DIR   write the default spritesheet
+screen-agents hooks-snippet     print the hook configuration
+screen-agents install-hooks     install the hooks manually
+screen-agents uninstall-hooks   remove the hooks
 ```
 
 ---
 
-## Aviso
+## Disclaimer
 
-Projeto de fã, **não oficial** e sem afiliação com a Anthropic. "Claude" e o
-mascote do Claude Code são marcas da Anthropic; a arte daqui é uma
-reinterpretação desenhada em código (`src/sprites.rs`).
+An unofficial fan project, not affiliated with Anthropic. "Claude" and the
+Claude Code mascot are trademarks of Anthropic; the art here is a
+reinterpretation drawn in code (`src/sprites.rs`).

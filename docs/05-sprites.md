@@ -1,34 +1,46 @@
-# Sprites e formato de arte
+# Sprites and art format
 
-![Todas as animações e variantes](img/animacoes.gif)
+![Every animation and variant](img/animations.gif)
 
-A arte vive em `assets/` e é carregada em runtime — troque os arquivos e
-reinicie o app, sem recompilar.
+The art is loaded at runtime — swap the files and restart the app, no
+recompiling.
 
 ```
 assets/
-  spritesheet.png     # grade de frames, fundo transparente
-  animations.json     # descreve onde está cada animação
-  spritesheet_guide.png  # cópia com grade e linhas coloridas, para desenhar por cima
+  spritesheet.png        # frame grid, transparent background
+  animations.json        # where each animation lives
+  spritesheet_guide.png  # copy with a grid and colored rows, to draw on top of
 ```
 
-Ordem de busca: `$SCREEN_AGENTS_ASSETS`, `./assets`, `<pasta do executável>/assets`.
-Se nada for encontrado, o placeholder procedural é gerado em memória.
+Search order (first match wins):
 
-## Formato
+1. `$SCREEN_AGENTS_ASSETS`
+2. `<config>/screen-agents/assets` — **use this one for custom art**; it works
+   with any install method (`~/.config/screen-agents/assets` on Linux,
+   `~/Library/Application Support/screen-agents/assets` on macOS,
+   `%APPDATA%\screen-agents\assets` on Windows)
+3. `./assets` (current directory)
+4. `<executable folder>/assets` (release archives ship it there)
+5. `<executable folder>/../../assets` (`cargo run`)
 
-- Frame: **32×32 px** (configurável em `animations.json`).
-- Uma **linha por animação**, frames da esquerda para a direita.
-- Largura da imagem = `frame_w × max_frames` (8), altura = `frame_h × nº de animações`.
-- Personagem **olhando para a direita**, pés na linha inferior do frame (y = 31)
-  e centralizado horizontalmente — a física usa a base do frame como "pé".
-- Cores: o mascote usa corpo **laranja-coral** e `"tint": false`. Com
-  `"tint": true` o sprite é multiplicado pela cor do projeto (para arte em
-  tons claros/neutros).
-- **Tons por pet**: o app gera 5 cópias da textura com o corpo laranja
-  clareado/escurecido (`sprites::SHADES`) e dá a cada pet novo o tom menos usado.
-  Só pixels "laranja" mudam (`r ≥ 170`, `70 ≤ g ≤ 170`, `b < g`); acessórios
-  ficam iguais. Arte própria em outra cor simplesmente não é afetada.
+If nothing is found the built-in mascot is generated in memory, so the app
+always works — including after `cargo install`.
+
+## Format
+
+- Frame: **32×32 px** (configurable in `animations.json`).
+- **One row per animation**, frames from left to right.
+- Image width = `frame_w × max_frames` (8), height = `frame_h × number of rows`.
+- The character **faces right**, feet on the bottom row of the frame (y = 31),
+  horizontally centered — physics uses the bottom of the frame as the "feet".
+- Colors: the mascot has a **coral-orange** body and `"tint": false`. With
+  `"tint": true` the sprite is multiplied by the project color (meant for art in
+  light/neutral tones).
+- **Per-pet shades**: the app builds 5 copies of the texture with the orange
+  body lightened/darkened (`sprites::SHADES`) and gives each new pet the
+  least-used shade. Only "orange" pixels change (`r ≥ 170`, `70 ≤ g ≤ 170`,
+  `b < g`); accessories stay the same. Custom art in other colors is simply not
+  affected.
 
 ## `animations.json`
 
@@ -43,51 +55,52 @@ Se nada for encontrado, o placeholder procedural é gerado em memória.
     "walk":     { "row": 2,  "frames": 6, "fps": 10, "loop": true },
     "typing":   { "row": 11, "frames": 4, "fps": 12, "loop": true },
     "typing@2": { "row": 12, "frames": 6, "fps": 8,  "loop": true }
-    // ...
   }
 }
 ```
 
-### Variantes (`nome@N`)
+(abridged — `screen-agents gen-sprites` writes the full file.)
 
-Uma entrada `nome@N` é uma **variante** de `nome`. Sempre que o pet troca de
-animação ele sorteia entre `nome` e suas variantes, para não ficar repetitivo.
-Para acrescentar uma variante desenhada à mão basta uma linha nova no PNG e uma
-entrada `"typing@5"` no JSON — sem recompilar.
+### Variants (`name@N`)
 
-| Animação | Uso | Variantes do gerador |
+An entry called `name@N` is a **variant** of `name`. Whenever the pet switches
+animation it picks one of `name` and its variants at random, so it doesn't get
+repetitive. To add a hand-drawn variant, add a row to the PNG and an entry such
+as `"typing@5"` to the JSON — no recompiling.
+
+| Animation | Used for | Built-in variants |
 |---|---|---|
-| `idle` | ocioso | piscando · `@2` tomando café |
-| `walk` | andando | — |
-| `sit` / `sleep` | parado / dormindo | `sleep@2` touca e travesseiro |
-| `fall` / `dragged` | caindo / arrastado | — |
-| `think` | pensando | `@2` mago com varinha |
-| `typing` | Bash e outras ferramentas | laptop · `@2` laptop + café · `@3` fones · `@4` `</>` saindo da tela |
-| `read` | Read/Grep/Web | lupa · `@2` detetive |
-| `edit` | Edit/Write | martelo · `@2` lápis no papel |
-| `wave` / `jump` | acenando / chamando atenção | — |
-| `celebrate` | terminou | confete · `@2` chapéu de festa |
-| `error` / `look` | erro / olhando em volta | — |
+| `idle` | idle | blinking · `@2` drinking coffee |
+| `walk` | walking | — |
+| `sit` / `sleep` | resting / sleeping | `sleep@2` nightcap and pillow |
+| `fall` / `dragged` | falling / being dragged | — |
+| `think` | thinking | `@2` wizard with a wand |
+| `typing` | Bash and other tools | laptop · `@2` laptop + coffee · `@3` headphones · `@4` `</>` rising from the screen |
+| `read` | Read/Grep/Web | magnifying glass · `@2` detective |
+| `edit` | Edit/Write | hammer · `@2` pencil on paper |
+| `wave` / `jump` | waving / calling for attention | — |
+| `celebrate` | done | confetti · `@2` party hat |
+| `error` / `look` | error / looking around | — |
 
-Animação ausente no JSON ⇒ o app usa `idle` como fallback (e avisa no log).
-Você pode mudar `frames`/`fps`/`row` livremente e usar frames maiores (ex. 48×48).
+A missing animation falls back to `idle` (with a warning in the log). You can
+change `frames`/`fps`/`row` freely and use bigger frames (e.g. 48×48).
 
-## Gerar o placeholder
+## Generating the built-in art
 
 ```bash
-screen-agents gen-sprites            # escreve em ./assets
-screen-agents gen-sprites minha/pasta
+screen-agents gen-sprites            # writes to ./assets
+screen-agents gen-sprites my/folder
 ```
 
-Gera `spritesheet.png`, `spritesheet_guide.png` (com grade e faixa colorida por
-linha) e `animations.json`. O mascote é desenhado em código (`src/sprites.rs`,
-função `clawd` + acessórios); dá para usar o guia para **redesenhar por cima**
-no Aseprite/Piskel/LibreSprite.
+This writes `spritesheet.png`, `spritesheet_guide.png` (grid and a colored band
+per row) and `animations.json`. The mascot is drawn in code (`src/sprites.rs`,
+the `clawd` function plus accessories); you can also use the guide to **draw on
+top of it** in Aseprite/Piskel/LibreSprite.
 
-## Dicas para desenhar
+## Drawing tips
 
-- Mantenha o pé no mesmo pixel entre frames para não "flutuar".
-- `walk` em 6 frames: contato, passagem, contato (lado oposto)…
-- `celebrate` não faz loop: o último frame é mantido até a animação trocar.
-- Teste rápido: `screen-agents run --demo` cria pets falsos em todos os estados.
-- O tamanho na tela é `32 × escala` (padrão 2,5 ⇒ 80 px), ajustável no painel.
+- Keep the feet on the same pixel across frames so the pet doesn't "float".
+- `walk` in 6 frames: contact, passing, contact (other side)…
+- `celebrate` does not loop: the last frame is held until the animation changes.
+- Quick test: `screen-agents --demo` creates fake pets in every state.
+- On-screen size is `32 × scale` (default 2.5 ⇒ 80 px), adjustable in the panel.

@@ -1,4 +1,4 @@
-//! Gera e mescla a configuração de hooks em `~/.claude/settings.json` (G28).
+//! Generates and merges the hook configuration into `~/.claude/settings.json` (G28).
 
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -26,8 +26,8 @@ pub fn settings_path() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".claude").join("settings.json"))
 }
 
-/// Marca que identifica nossos hooks `command`.
-const MARK: &str = " hook #screen-agents";
+/// Marker that identifies our `command` hooks.
+const MARK: &str = " #screen-agents";
 
 fn exe_path() -> String {
     std::env::current_exe()
@@ -37,13 +37,19 @@ fn exe_path() -> String {
         .unwrap_or_else(|| "screen-agents".into())
 }
 
-/// Hook `command` (e não `http`): se o app não estiver rodando, o forwarder
-/// sai em silêncio em vez de o Claude Code mostrar "connection refused".
+/// Installed command. The port is part of the command itself: the hook runs in
+/// Claude Code's environment, which cannot see the app's `SCREEN_AGENTS_PORT`.
+pub fn hook_command() -> String {
+    format!("\"{}\" hook {}{MARK}", exe_path(), crate::config::port())
+}
+
+/// A `command` hook (not `http`): if the app is not running the forwarder
+/// exits quietly instead of Claude Code showing "connection refused".
 fn our_group(event: &str, _url: &str) -> Value {
     let timeout = if event == "PermissionRequest" { 120 } else { 3 }; // G11
     json!({ "hooks": [{
         "type": "command",
-        "command": format!("\"{}\"{MARK}", exe_path()),
+        "command": hook_command(),
         "timeout": timeout
     }]})
 }
@@ -66,7 +72,7 @@ fn is_ours(group: &Value) -> bool {
                 if h.get("command").and_then(Value::as_str).map(|c| c.ends_with(MARK)).unwrap_or(false) {
                     return true;
                 }
-                // formato antigo (hook http) — removido ao reinstalar
+                // legacy format (http hook) — replaced on reinstall
                 h.get("url")
                     .and_then(Value::as_str)
                     .map(|u| u.starts_with("http://127.0.0.1:") && u.ends_with("/hook") && h.get("allowedEnvVars").is_some())
@@ -76,7 +82,7 @@ fn is_ours(group: &Value) -> bool {
         .unwrap_or(false)
 }
 
-/// Remove nossos grupos e, se `add`, insere os atuais. Função pura (testável).
+/// Removes our groups and, if `add`, inserts the current ones. Pure (testable).
 pub fn merge(mut settings: Value, add: bool) -> Value {
     if !settings.is_object() {
         settings = json!({});
@@ -108,16 +114,20 @@ pub fn merge(mut settings: Value, add: bool) -> Value {
     settings
 }
 
-/// Instalado e apontando para este executável (o binário pode ter sido movido).
+/// Installed and pointing at this executable (the binary may have moved).
 pub fn is_current() -> bool {
     let Some(p) = settings_path() else { return false };
     let Ok(s) = std::fs::read_to_string(p) else { return false };
     let Ok(v) = serde_json::from_str::<Value>(&s) else { return false };
-    let want = format!("\"{}\"{MARK}", exe_path());
+    has_current(&v, &hook_command())
+}
+
+/// Every event has exactly the `want` command (pure, testable).
+fn has_current(v: &Value, want: &str) -> bool {
     EVENTS.iter().all(|e| {
         v.pointer(&format!("/hooks/{e}"))
             .and_then(Value::as_array)
-            .map(|a| a.iter().any(|g| g.pointer("/hooks/0/command").and_then(Value::as_str) == Some(want.as_str())))
+            .map(|a| a.iter().any(|g| g.pointer("/hooks/0/command").and_then(Value::as_str) == Some(want)))
             .unwrap_or(false)
     })
 }
@@ -129,15 +139,15 @@ pub fn is_installed() -> bool {
     v.pointer("/hooks/PreToolUse").and_then(Value::as_array).map(|a| a.iter().any(is_ours)).unwrap_or(false)
 }
 
-/// Escreve com backup. Retorna o caminho do backup (se havia arquivo).
+/// Writes with a backup. Returns the backup path (if a file existed).
 pub fn apply(add: bool) -> Result<Option<PathBuf>, String> {
-    let path = settings_path().ok_or("não encontrei a pasta home")?;
+    let path = settings_path().ok_or("home directory not found")?;
     let (current, backup) = match std::fs::read_to_string(&path) {
         Ok(s) => {
-            let v: Value = serde_json::from_str(&s).map_err(|e| format!("{} não é JSON válido: {e}", path.display()))?;
+            let v: Value = serde_json::from_str(&s).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
             let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let b = path.with_file_name(format!("settings.json.bak-{ts}"));
-            std::fs::write(&b, &s).map_err(|e| format!("backup falhou: {e}"))?;
+            std::fs::write(&b, &s).map_err(|e| format!("backup failed: {e}"))?;
             (v, Some(b))
         }
         Err(_) => (json!({}), None),
@@ -153,6 +163,35 @@ pub fn apply(add: bool) -> Result<Option<PathBuf>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hook_command_has_port_and_mark() {
+        let c = hook_command();
+        assert!(c.ends_with(MARK));
+        assert_eq!(c.matches(" hook ").count(), 1, "{c}");
+        // entries installed by older versions are still recognized as ours
+        let old = json!({ "hooks": [{ "type": "command", "command": "\"/x/screen-agents\" hook #screen-agents" }] });
+        assert!(is_ours(&old));
+        assert!(c.contains(&format!(" hook {}", crate::config::port())));
+        let g = our_group("Stop", "");
+        assert!(is_ours(&g));
+    }
+
+    #[test]
+    fn current_detection_and_legacy_http_cleanup() {
+        let want = hook_command();
+        let installed = merge(json!({}), true);
+        assert!(has_current(&installed, &want));
+        assert!(!has_current(&installed, "\"/somewhere/else\" hook 1 #screen-agents"));
+        assert!(!has_current(&json!({}), &want));
+        // a legacy http entry is recognized as ours and replaced
+        let legacy = json!({ "hooks": { "Stop": [{ "hooks": [{
+            "type": "http", "url": "http://127.0.0.1:47777/hook", "allowedEnvVars": ["TMUX_PANE"] }] }] } });
+        let upgraded = merge(legacy, true);
+        assert_eq!(upgraded["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert_eq!(upgraded["hooks"]["Stop"][0]["hooks"][0]["type"], "command");
+    }
+
 
     #[test]
     fn merge_is_idempotent_and_preserves_user_hooks() {

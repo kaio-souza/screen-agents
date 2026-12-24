@@ -1,5 +1,5 @@
-//! G8: descobre sessões abertas antes do app iniciar, pelos transcripts recentes.
-//! Best-effort: o formato do transcript não é um contrato público.
+//! G8: discovers sessions opened before the app started, from recent transcripts.
+//! Best-effort: the transcript format is not a public contract.
 
 use crate::world::{LogKind, Origin, World};
 use serde_json::Value;
@@ -36,7 +36,7 @@ pub fn scan(world: &mut World, max_age: Duration) -> usize {
             }
             let cwd = read_cwd(&p).unwrap_or_default();
             let s = world.ensure(&sid, &cwd, Origin::Terminal);
-            s.log(LogKind::Info, "descoberta pelo transcript (estado real aparece no próximo evento)");
+            s.log(LogKind::Info, "found via transcript (real state shows up on the next event)");
             n += 1;
         }
     }

@@ -6,21 +6,21 @@ pub const DEFAULT_PORT: u16 = 47777;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Responder permissões pelo pet (senão o diálogo aparece no terminal).
+    /// Answer permissions from the pet (otherwise the terminal dialog is used).
     pub approve_via_pet: bool,
-    /// Quanto tempo o hook de permissão espera pela decisão (máx. 90 s, ver G11).
+    /// How long the permission hook waits for a decision (max 90 s, see G11).
     pub permission_timeout_s: u64,
-    /// Escala dos sprites (frame 32 px × escala).
+    /// Sprite scale (32 px frame × scale).
     pub scale: f32,
-    /// Distância do chão até a base do monitor (barra de tarefas / dock).
+    /// Distance from the floor to the bottom of the monitor (taskbar / dock).
     pub floor_margin: f32,
-    /// Máximo de pets visíveis (G18).
+    /// Maximum number of visible pets (G18).
     pub max_pets: usize,
-    /// Pets dormem quando ociosos.
+    /// Pets fall asleep when idle.
     pub sleep_enabled: bool,
-    /// Abrir junto com a sessão do usuário.
+    /// Open together with the user's session.
     pub autostart: bool,
-    /// Manter os hooks do Claude Code instalados automaticamente.
+    /// Keep the Claude Code hooks installed automatically.
     pub manage_hooks: bool,
 }
 

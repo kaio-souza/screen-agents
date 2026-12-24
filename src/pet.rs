@@ -1,4 +1,4 @@
-//! Corpo do pet: física, cérebro (intenções ponderadas) e escolha de animação.
+//! The pet's body: physics, brain (weighted intents) and animation choice.
 
 use crate::world::AgentState;
 use eframe::egui::{pos2, vec2, Pos2, Vec2};
@@ -19,14 +19,14 @@ pub enum Intent {
     Sit,
     Sleep,
     Look,
-    Act(&'static str), // think/typing/read/edit/wave/error: animação parada no lugar
+    Act(&'static str), // think/typing/read/edit/wave/error: animation in place
     Jump,
     Celebrate,
     Greet { facing_right: bool },
     Exit { dir: f32 },
 }
 
-/// Limites do mundo em que o pet vive (coordenadas de tela, em pontos).
+/// Bounds of the world the pet lives in (screen coordinates, in points).
 #[derive(Clone, Copy, Debug)]
 pub struct Bounds {
     pub width: f32,
@@ -35,7 +35,7 @@ pub struct Bounds {
 
 pub struct Pet {
     pub session_id: String,
-    /// Canto superior esquerdo da "caixa" do sprite.
+    /// Top-left corner of the sprite "box".
     pub pos: Pos2,
     pub vel: Vec2,
     pub size: f32,
@@ -45,9 +45,9 @@ pub struct Pet {
     intent_left: f32,
     pub anim: &'static str,
     pub anim_t: f32,
-    /// Índice do tom do corpo (sprites::SHADES).
+    /// Index of the body shade (sprites::SHADES).
     pub shade: usize,
-    /// Sorteio da variante visual da animação atual (ver Sheet::resolve).
+    /// Random pick of the current animation's visual variant (see Sheet::resolve).
     pub variant: u32,
     pub dragging: bool,
     pub pinned: bool,
@@ -56,11 +56,11 @@ pub struct Pet {
     pub last_state: Option<AgentState>,
     pub idle_for: f32,
     pub greet_cooldown: f32,
-    /// Saiu da tela no estado Leaving: pode ser removido.
+    /// Walked off screen while Leaving: can be removed.
     pub gone: bool,
 }
 
-fn pick<'a>(items: &'a [(Intent, u32)]) -> &'a Intent {
+fn pick(items: &[(Intent, u32)]) -> &Intent {
     let total: u32 = items.iter().map(|i| i.1).sum();
     let mut r = rand::rng().random_range(0..total.max(1));
     for (it, w) in items {
@@ -78,7 +78,7 @@ impl Pet {
         let x = rng.random_range(0.0..(bounds.width - size).max(1.0));
         Self {
             session_id: session_id.into(),
-            pos: pos2(x, -size), // nasce acima da tela e cai
+            pos: pos2(x, -size), // spawns above the screen and falls
             vel: vec2(rng.random_range(-120.0..120.0), 0.0),
             size,
             facing_right: rng.random_bool(0.5),
@@ -117,7 +117,7 @@ impl Pet {
         self.intent_left = secs;
     }
 
-    // ───── arrasto ─────
+    // ───── dragging ─────
     pub fn drag_to(&mut self, p: Pos2, t: f64) {
         self.dragging = true;
         self.on_ground = false;
@@ -142,7 +142,7 @@ impl Pet {
         self.intent_left = 0.0;
     }
 
-    /// Decide a próxima intenção a partir do estado do agente.
+    /// Picks the next intent from the agent's state.
     fn brain(&mut self, state: AgentState, bounds: Bounds, sleep_enabled: bool) {
         let mut rng = rand::rng();
         let w = (bounds.width - self.size).max(1.0);
@@ -186,13 +186,13 @@ impl Pet {
         self.set_intent(intent, secs);
     }
 
-    /// Avança a simulação. `celebrate_dur` é a duração da animação de comemorar.
+    /// Advances the simulation. `celebrate_dur` is the celebrate animation length.
     pub fn tick(&mut self, dt: f32, state: AgentState, bounds: Bounds, sleep_enabled: bool, celebrate_dur: f32) {
         let dt = dt.min(0.05);
         self.anim_t += dt;
         self.greet_cooldown -= dt;
 
-        // Reação imediata a mudanças de estado.
+        // Immediate reaction to state changes.
         if self.last_state != Some(state) {
             let prev = self.last_state;
             self.last_state = Some(state);
@@ -211,7 +211,7 @@ impl Pet {
             return;
         }
 
-        // ───── física ─────
+        // ───── physics ─────
         let floor_y = bounds.floor - self.size;
         let right = bounds.width - self.size;
         if !self.on_ground {
@@ -233,7 +233,7 @@ impl Pet {
                 let fell = floor_y - self.fall_start_y;
                 self.vel.y = 0.0;
                 if fell > 400.0 && !matches!(self.intent, Intent::Celebrate | Intent::Jump) {
-                    self.set_intent(Intent::Act("error"), 0.6); // tontinho com a queda
+                    self.set_intent(Intent::Act("error"), 0.6); // dizzy from the fall
                 }
             }
             if !self.on_ground {
@@ -243,7 +243,7 @@ impl Pet {
                 return;
             }
         }
-        // no chão: atrito no deslizamento residual
+        // on the ground: friction on leftover sliding
         if self.vel.x.abs() > 1.0 {
             self.pos.x += self.vel.x * dt;
             self.vel.x *= (1.0 - FRICTION * dt).max(0.0);
@@ -251,7 +251,7 @@ impl Pet {
         } else {
             self.vel.x = 0.0;
         }
-        // chão mudou (resolução / config): volta a cair ou sobe
+        // floor moved (resolution / config): fall again or step up
         if (self.pos.y - floor_y).abs() > 0.5 {
             if self.pos.y < floor_y {
                 self.on_ground = false;
@@ -261,7 +261,7 @@ impl Pet {
             }
         }
 
-        // ───── cérebro ─────
+        // ───── brain ─────
         self.intent_left -= dt;
         if self.intent_left <= 0.0 && !self.pinned {
             self.brain(state, bounds, sleep_enabled);
@@ -323,7 +323,7 @@ impl Pet {
         }
     }
 
-    /// Pode parar para cumprimentar outro pet?
+    /// Can it stop to greet another pet?
     pub fn can_greet(&self) -> bool {
         self.on_ground
             && !self.dragging
@@ -337,7 +337,7 @@ impl Pet {
         self.greet_cooldown = 20.0;
     }
 
-    /// Animação "rápida" (precisa de 30 fps) ou pode desenhar devagar (G22)?
+    /// "Fast" animation (needs 30 fps), or can it be drawn slowly (G22)?
     pub fn is_calm(&self) -> bool {
         self.on_ground && !self.dragging && matches!(self.intent, Intent::Sleep | Intent::Sit)
     }
@@ -387,7 +387,7 @@ mod tests {
                 return;
             }
         }
-        panic!("não saiu da tela");
+        panic!("did not leave the screen");
     }
 
     #[test]
