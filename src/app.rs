@@ -244,6 +244,7 @@ impl App {
 
     fn simulate(&mut self, views: &[View], dt: f32, cfg: &Config) {
         let bounds = self.bounds(cfg);
+        self.assign_homes(views, bounds);
         let celebrate = self.sheet.anim_duration("celebrate");
         for p in &mut self.pets {
             if let Some(v) = views.iter().find(|v| v.id == p.session_id) {
@@ -261,6 +262,30 @@ impl App {
                     self.pets[j].greet(ax);
                 }
             }
+        }
+    }
+
+    /// Splits the screen into one slice per pet (ordered by current position, so
+    /// dragging a pet past another just swaps their slices). With few pets each
+    /// center stays half a bubble away from its slice edges, so neither sprites
+    /// nor bubbles overlap; with many, slices shrink and pets just keep apart.
+    fn assign_homes(&mut self, views: &[View], bounds: Bounds) {
+        let mut order: Vec<usize> = (0..self.pets.len())
+            .filter(|&i| {
+                let p = &self.pets[i];
+                views.iter().any(|v| v.id == p.session_id && v.state != AgentState::Leaving)
+            })
+            .collect();
+        order.sort_by(|&a, &b| self.pets[a].pos.x.total_cmp(&self.pets[b].pos.x));
+        let n = order.len().max(1) as f32;
+        let slice = bounds.width / n;
+        for (k, &i) in order.iter().enumerate() {
+            let s = self.pets[i].size;
+            let pad = (BUBBLE_W / 2.0).min((slice / 2.0 - s * 0.75).max(s / 2.0));
+            let (c_lo, c_hi) = (k as f32 * slice + pad, (k as f32 + 1.0) * slice - pad);
+            let (lo, hi) = if c_hi > c_lo { (c_lo, c_hi) } else { let c = (k as f32 + 0.5) * slice; (c, c) };
+            let max_x = (bounds.width - s).max(0.0);
+            self.pets[i].home = Some(((lo - s / 2.0).clamp(0.0, max_x), (hi - s / 2.0).clamp(0.0, max_x)));
         }
     }
 

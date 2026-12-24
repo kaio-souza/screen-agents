@@ -30,12 +30,21 @@ Linux (X11 and Wayland) • macOS • Windows — a single Rust binary.
 
 ## 1. Requirements
 
-| What | Why | How to check |
+**On every system** you need **Claude Code** (`claude --version`) — it tells
+the app what each agent is doing. Then:
+
+| System | Supported versions | Anything else? |
 |---|---|---|
-| **Claude Code** | it tells the app what each agent is doing | `claude --version` |
-| Linux: a desktop with a compositor (GNOME, KDE, XFCE…) | so the pets' background is transparent | any modern desktop has one |
-| Only to build from source: **Rust** 1.85+ and **git** | to compile the app | `cargo --version`, `git --version` |
-| Optional: **tmux** | to send messages to sessions open in a terminal | `tmux -V` |
+| **Windows** | Windows 10 and 11 (x86_64) | nothing |
+| **macOS** | macOS 11 Big Sur or newer (Apple Silicon or Intel) | nothing |
+| **Linux** | any x86_64 desktop on X11 or Wayland (GNOME, KDE, XFCE…) | a compositor for transparency — every modern desktop already has one |
+
+Optional extras:
+
+| What | For | Systems |
+|---|---|---|
+| **Rust** 1.85+ and **git** | only if you build from source (option B) | all |
+| **tmux** | sending messages to sessions open in a terminal | macOS, Linux (or WSL) |
 
 ---
 

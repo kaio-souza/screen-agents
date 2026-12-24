@@ -56,6 +56,9 @@ pub struct Pet {
     pub last_state: Option<AgentState>,
     pub idle_for: f32,
     pub greet_cooldown: f32,
+    /// Range of `pos.x` this pet prefers (its slice of the screen), so a few
+    /// pets spread out instead of piling up. `None` = the whole screen.
+    pub home: Option<(f32, f32)>,
     /// Walked off screen while Leaving: can be removed.
     pub gone: bool,
 }
@@ -97,6 +100,7 @@ impl Pet {
             idle_for: 0.0,
             greet_cooldown: 5.0,
             gone: false,
+            home: None,
         }
     }
 
@@ -146,7 +150,8 @@ impl Pet {
     fn brain(&mut self, state: AgentState, bounds: Bounds, sleep_enabled: bool) {
         let mut rng = rand::rng();
         let w = (bounds.width - self.size).max(1.0);
-        let wander = |speed: f32| Intent::Wander { target_x: rand::rng().random_range(0.0..w), speed };
+        let (lo, hi) = self.home.unwrap_or((0.0, w));
+        let wander = |speed: f32| Intent::Wander { target_x: if hi > lo { rand::rng().random_range(lo..hi) } else { lo }, speed };
         let (intent, secs) = match state {
             AgentState::Idle if sleep_enabled && self.idle_for > SLEEP_AFTER_S => (Intent::Sleep, 30.0),
             AgentState::Idle | AgentState::Done => {
@@ -262,6 +267,16 @@ impl Pet {
         }
 
         // ───── brain ─────
+        // Out of its slice (another pet took the spot, or the screen changed):
+        // walk back before doing anything else.
+        if let Some((lo, hi)) = self.home {
+            let away = self.pos.x < lo - 2.0 || self.pos.x > hi + 2.0;
+            let busy = matches!(self.intent, Intent::Wander { .. } | Intent::Exit { .. } | Intent::Celebrate | Intent::Greet { .. });
+            if away && !busy && !self.pinned && self.on_ground && !matches!(state, AgentState::Leaving) {
+                let target_x = if self.pos.x < lo { lo + (hi - lo) * 0.3 } else { hi - (hi - lo) * 0.3 };
+                self.set_intent(Intent::Wander { target_x, speed: 90.0 }, 8.0);
+            }
+        }
         self.intent_left -= dt;
         if self.intent_left <= 0.0 && !self.pinned {
             self.brain(state, bounds, sleep_enabled);
@@ -301,7 +316,8 @@ impl Pet {
             }
             Intent::Pace { dir } => {
                 let nx = self.pos.x + dir * 40.0 * dt;
-                if nx < 0.0 || nx > right {
+                let (lo, hi) = self.home.unwrap_or((0.0, right));
+                if nx < lo.max(0.0) || nx > hi.min(right) {
                     self.intent = Intent::Pace { dir: -dir };
                 } else {
                     self.pos.x = nx;
@@ -357,6 +373,25 @@ mod tests {
         assert!(p.on_ground);
         assert_eq!(p.pos.y, B.floor - 96.0);
         assert_eq!(p.anim, "typing");
+    }
+
+    #[test]
+    fn walks_back_and_stays_in_its_slice() {
+        let mut p = Pet::new("s", B, 80.0);
+        p.pos.x = 10.0;
+        p.home = Some((900.0, 1100.0));
+        let mut inside_after = None;
+        for i in 0..30 * 120 {
+            p.tick(1.0 / 30.0, AgentState::Idle, B, false, 0.6);
+            let inside = p.pos.x >= 898.0 && p.pos.x <= 1102.0;
+            if inside && inside_after.is_none() {
+                inside_after = Some(i);
+            }
+            if inside_after.is_some() && p.on_ground {
+                assert!(inside, "left its slice at x={}", p.pos.x);
+            }
+        }
+        assert!(inside_after.is_some(), "never reached its slice");
     }
 
     #[test]
