@@ -54,6 +54,14 @@ weights that depend on the `AgentState`:
 
 Priority: dragged > falling > reaction to an event (e.g. celebrating) > picked intent.
 
+### Spreading out
+
+The screen is split into one slice per pet, ordered by current position (so
+dragging a pet past another just swaps their slices). A pet wanders only inside
+its slice and walks back if it ends up outside. With few pets each pet's center
+stays half a bubble (125 px) away from its slice edges, so neither sprites nor
+bubbles overlap; with many pets the slices shrink and they simply keep apart.
+
 ### Pets meeting each other
 
 When two walking pets get within ~40 px of each other, both stop, face each
