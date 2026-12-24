@@ -1,0 +1,151 @@
+{
+  "frame_w": 32,
+  "frame_h": 32,
+  "tint": false,
+  "animations": {
+    "celebrate": {
+      "row": 20,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": false
+    },
+    "celebrate@2": {
+      "row": 21,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": false
+    },
+    "dragged": {
+      "row": 7,
+      "frames": 4,
+      "fps": 10.0,
+      "loop": true
+    },
+    "edit": {
+      "row": 16,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true
+    },
+    "edit@2": {
+      "row": 17,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true
+    },
+    "error": {
+      "row": 22,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true
+    },
+    "fall": {
+      "row": 6,
+      "frames": 2,
+      "fps": 8.0,
+      "loop": true
+    },
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true
+    },
+    "idle@2": {
+      "row": 1,
+      "frames": 6,
+      "fps": 5.0,
+      "loop": true
+    },
+    "jump": {
+      "row": 19,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true
+    },
+    "look": {
+      "row": 23,
+      "frames": 4,
+      "fps": 3.0,
+      "loop": false
+    },
+    "read": {
+      "row": 14,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true
+    },
+    "read@2": {
+      "row": 15,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true
+    },
+    "sit": {
+      "row": 3,
+      "frames": 2,
+      "fps": 2.0,
+      "loop": true
+    },
+    "sleep": {
+      "row": 4,
+      "frames": 4,
+      "fps": 2.0,
+      "loop": true
+    },
+    "sleep@2": {
+      "row": 5,
+      "frames": 4,
+      "fps": 2.0,
+      "loop": true
+    },
+    "think": {
+      "row": 8,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true
+    },
+    "think@2": {
+      "row": 9,
+      "frames": 8,
+      "fps": 5.0,
+      "loop": true
+    },
+    "typing": {
+      "row": 10,
+      "frames": 4,
+      "fps": 12.0,
+      "loop": true
+    },
+    "typing@2": {
+      "row": 11,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": true
+    },
+    "typing@3": {
+      "row": 12,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true
+    },
+    "typing@4": {
+      "row": 13,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": true
+    },
+    "walk": {
+      "row": 2,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": true
+    },
+    "wave": {
+      "row": 18,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true
+    }
+  }
+}

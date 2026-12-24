@@ -1,0 +1,701 @@
+//! Spritesheet: carregar de `assets/` ou gerar um placeholder procedural.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Anim {
+    pub row: u32,
+    pub frames: u32,
+    pub fps: f32,
+    #[serde(rename = "loop")]
+    pub looping: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SheetMeta {
+    pub frame_w: u32,
+    pub frame_h: u32,
+    #[serde(default = "yes")]
+    pub tint: bool,
+    pub animations: BTreeMap<String, Anim>,
+}
+fn yes() -> bool {
+    true
+}
+
+pub struct Sheet {
+    pub meta: SheetMeta,
+    pub rgba: image::RgbaImage,
+    pub source: String,
+}
+
+impl Sheet {
+    pub fn anim(&self, name: &str) -> &Anim {
+        self.meta
+            .animations
+            .get(name)
+            .or_else(|| self.meta.animations.get("idle"))
+            .or_else(|| self.meta.animations.values().next())
+            .expect("spritesheet sem animações")
+    }
+
+    /// Frame atual de uma animação depois de `t` segundos.
+    pub fn frame_at(&self, name: &str, t: f32) -> (u32, u32) {
+        let a = self.anim(name);
+        let n = a.frames.max(1);
+        let i = (t * a.fps.max(0.1)) as u32;
+        let f = if a.looping { i % n } else { i.min(n - 1) };
+        (a.row, f)
+    }
+
+    /// Nome da animação a usar: `name` ou uma de suas variantes `name@N`,
+    /// escolhida por `seed`.
+    pub fn resolve<'a>(&'a self, name: &'a str, seed: u32) -> &'a str {
+        let prefix = format!("{name}@");
+        let n = 1 + self.meta.animations.keys().filter(|k| k.starts_with(&prefix)).count() as u32;
+        match seed % n {
+            0 => name,
+            i => self
+                .meta
+                .animations
+                .keys()
+                .filter(|k| k.starts_with(&prefix))
+                .nth(i as usize - 1)
+                .map(String::as_str)
+                .unwrap_or(name),
+        }
+    }
+
+    pub fn anim_duration(&self, name: &str) -> f32 {
+        let a = self.anim(name);
+        a.frames as f32 / a.fps.max(0.1)
+    }
+}
+
+/// Ordem de busca: $SCREEN_AGENTS_ASSETS, ./assets, <exe>/assets, <exe>/../../assets (cargo run).
+pub fn asset_dirs() -> Vec<PathBuf> {
+    let mut v = vec![];
+    if let Ok(p) = std::env::var("SCREEN_AGENTS_ASSETS") {
+        v.push(PathBuf::from(p));
+    }
+    v.push(PathBuf::from("assets"));
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            v.push(d.join("assets"));
+            v.push(d.join("../../assets"));
+        }
+    }
+    v
+}
+
+pub fn load() -> Sheet {
+    for dir in asset_dirs() {
+        match load_from(&dir) {
+            Ok(s) => return s,
+            Err(e) if dir.join("spritesheet.png").exists() => eprintln!("screen-agents: assets em {}: {e}", dir.display()),
+            Err(_) => {}
+        }
+    }
+    let (rgba, meta) = generate();
+    Sheet { meta, rgba, source: "placeholder em memória".into() }
+}
+
+fn load_from(dir: &Path) -> Result<Sheet, String> {
+    let meta: SheetMeta = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("animations.json")).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("animations.json inválido: {e}"))?;
+    let rgba = image::open(dir.join("spritesheet.png")).map_err(|e| e.to_string())?.to_rgba8();
+    for (name, a) in &meta.animations {
+        if (a.row + 1) * meta.frame_h > rgba.height() || a.frames * meta.frame_w > rgba.width() {
+            return Err(format!("animação '{name}' fora dos limites da imagem"));
+        }
+    }
+    for need in ANIMS.iter().map(|a| a.0).filter(|n| !n.contains('@')) {
+        if !meta.animations.contains_key(need) {
+            eprintln!("screen-agents: animação '{need}' ausente, usando 'idle'");
+        }
+    }
+    Ok(Sheet { meta, rgba, source: dir.display().to_string() })
+}
+
+// ───────────────────────── gerador procedural ─────────────────────────
+
+/// (nome, frames, fps, loop) — a ordem define a linha.
+/// `nome@N` é uma variante de `nome`: o app sorteia uma a cada troca de animação.
+pub const ANIMS: &[(&str, u32, f32, bool)] = &[
+    ("idle", 4, 4.0, true),
+    ("idle@2", 6, 5.0, true),
+    ("walk", 6, 10.0, true),
+    ("sit", 2, 2.0, true),
+    ("sleep", 4, 2.0, true),
+    ("sleep@2", 4, 2.0, true),
+    ("fall", 2, 8.0, true),
+    ("dragged", 4, 10.0, true),
+    ("think", 4, 4.0, true),
+    ("think@2", 8, 5.0, true),
+    ("typing", 4, 12.0, true),
+    ("typing@2", 6, 8.0, true),
+    ("typing@3", 4, 8.0, true),
+    ("typing@4", 6, 8.0, true),
+    ("read", 4, 4.0, true),
+    ("read@2", 4, 4.0, true),
+    ("edit", 4, 8.0, true),
+    ("edit@2", 4, 8.0, true),
+    ("wave", 4, 8.0, true),
+    ("jump", 4, 8.0, true),
+    ("celebrate", 6, 10.0, false),
+    ("celebrate@2", 6, 10.0, false),
+    ("error", 4, 6.0, true),
+    ("look", 4, 3.0, false),
+];
+
+const FW: u32 = 32;
+const FH: u32 = 32;
+const COLS: u32 = 8;
+
+type C = [u8; 4];
+// Mascote: bloco laranja-coral, olhos pretos, bracinhos e quatro perninhas.
+const BODY: C = [222, 120, 88, 255];
+const SHADE: C = [186, 88, 60, 255];
+const LIGHT: C = [240, 146, 112, 255];
+const EYE: C = [20, 18, 22, 255];
+const WHITE: C = [250, 248, 240, 255];
+const CREAM: C = [244, 230, 200, 255];
+const BLACK: C = [34, 32, 38, 255];
+const GRAY: C = [120, 120, 130, 255];
+const LGRAY: C = [200, 204, 212, 255];
+const NAVY: C = [34, 58, 120, 255];
+const BLUE: C = [70, 110, 190, 255];
+const SKY: C = [130, 160, 215, 255];
+const BROWN: C = [110, 70, 50, 255];
+const DBROWN: C = [70, 44, 32, 255];
+const WOOD: C = [150, 96, 52, 255];
+const YELLOW: C = [250, 205, 80, 255];
+const RED: C = [225, 60, 70, 255];
+const PINK: C = [240, 120, 160, 255];
+const GREEN: C = [90, 180, 100, 255];
+const SMOKE: C = [150, 150, 150, 200];
+
+struct Canvas<'a> {
+    img: &'a mut image::RgbaImage,
+    ox: i32,
+    oy: i32,
+}
+
+impl Canvas<'_> {
+    fn px(&mut self, x: i32, y: i32, c: C) {
+        if (0..FW as i32).contains(&x) && (0..FH as i32).contains(&y) {
+            self.img.put_pixel((self.ox + x) as u32, (self.oy + y) as u32, image::Rgba(c));
+        }
+    }
+    fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: C) {
+        for yy in y..y + h {
+            for xx in x..x + w {
+                self.px(xx, yy, c);
+            }
+        }
+    }
+    fn ellipse(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, c: C) {
+        for y in 0..FH as i32 {
+            for x in 0..FW as i32 {
+                let dx = (x as f32 + 0.5 - cx) / rx;
+                let dy = (y as f32 + 0.5 - cy) / ry;
+                if dx * dx + dy * dy <= 1.0 {
+                    self.px(x, y, c);
+                }
+            }
+        }
+    }
+    fn line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: C) {
+        let n = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+        for i in 0..=n {
+            let t = i as f32 / n as f32;
+            self.px(
+                (x0 as f32 + (x1 - x0) as f32 * t).round() as i32,
+                (y0 as f32 + (y1 - y0) as f32 * t).round() as i32,
+                c,
+            );
+        }
+    }
+    /// Glifo 3×5 a partir de 5 linhas de bits.
+    fn glyph(&mut self, x: i32, y: i32, rows: [u8; 5], c: C) {
+        for (j, r) in rows.iter().enumerate() {
+            for i in 0..3 {
+                if r & (0b100 >> i) != 0 {
+                    self.px(x + i, y + j as i32, c);
+                }
+            }
+        }
+    }
+}
+
+const G_Z: [u8; 5] = [0b111, 0b001, 0b010, 0b100, 0b111];
+const G_EXCL: [u8; 5] = [0b010, 0b010, 0b010, 0b000, 0b010];
+const G_Q: [u8; 5] = [0b111, 0b001, 0b011, 0b000, 0b010];
+const G_NOTE: [u8; 5] = [0b011, 0b010, 0b010, 0b110, 0b110];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Eyes {
+    Open,
+    Closed,
+    Happy,
+    Wide,
+    Up,
+    Left,
+    Right,
+    Wink,
+    X,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Arms {
+    Side,
+    Up,
+    /// só o braço direito levantado (y relativo ao corpo)
+    RightAt(i32),
+    None,
+}
+
+/// Geometria do corpo (em relação ao frame 32×32, chão em y=31).
+const BW: i32 = 18;
+const BH: i32 = 12;
+const BX: i32 = 7;
+
+/// Corpo do mascote. `dy` desloca tudo; `legs` = fase das pernas (0 parado,
+/// 1/2 passos, 3 encolhidas); devolve o topo do corpo (para chapéus).
+fn clawd(c: &mut Canvas, dy: i32, eyes: Eyes, arms: Arms, legs: u8) -> i32 {
+    let top = 31 - 3 - BH + dy;
+    let bot = top + BH;
+    // pernas
+    let lx = [BX + 1, BX + 4, BX + BW - 6, BX + BW - 3];
+    for (i, x) in lx.iter().enumerate() {
+        let lift = match legs {
+            1 => (i % 2 == 0) as i32,
+            2 => (i % 2 == 1) as i32,
+            3 => 2,
+            _ => 0,
+        };
+        let h = 3 - lift;
+        if h > 0 {
+            c.rect(*x, bot, 2, h, SHADE);
+        }
+    }
+    // corpo
+    c.rect(BX, top, BW, BH, BODY);
+    c.rect(BX, top, 1, BH, SHADE);
+    c.rect(BX, bot - 1, BW, 1, SHADE);
+    c.rect(BX + 1, top, BW - 2, 1, LIGHT);
+    // braços
+    let ay = top + 6;
+    match arms {
+        Arms::Side => {
+            c.rect(BX - 3, ay, 3, 2, BODY);
+            c.rect(BX - 3, ay + 1, 3, 1, SHADE);
+            c.rect(BX + BW, ay, 3, 2, BODY);
+            c.rect(BX + BW, ay + 1, 3, 1, SHADE);
+        }
+        Arms::Up => {
+            c.rect(BX - 2, ay - 5, 2, 6, BODY);
+            c.rect(BX - 2, ay - 5, 1, 6, SHADE);
+            c.rect(BX + BW, ay - 5, 2, 6, BODY);
+        }
+        Arms::RightAt(r) => {
+            c.rect(BX - 3, ay, 3, 2, BODY);
+            c.rect(BX - 3, ay + 1, 3, 1, SHADE);
+            let y = top + r;
+            c.rect(BX + BW, y.min(ay), 2, (ay - y).abs() + 2, BODY);
+        }
+        Arms::None => {}
+    }
+    // olhos
+    let (ex1, ex2, ey) = (BX + 4, BX + BW - 5, top + 4);
+    let pair = |c: &mut Canvas, dx: i32, dy: i32, w: i32, h: i32| {
+        c.rect(ex1 + dx, ey + dy, w, h, EYE);
+        c.rect(ex2 + dx, ey + dy, w, h, EYE);
+    };
+    match eyes {
+        Eyes::Open => pair(c, 0, 0, 1, 2),
+        Eyes::Wide => pair(c, 0, -1, 2, 3),
+        Eyes::Up => pair(c, 0, -1, 1, 2),
+        Eyes::Left => pair(c, -1, 0, 1, 2),
+        Eyes::Right => pair(c, 1, 0, 1, 2),
+        Eyes::Closed => {
+            c.rect(ex1 - 1, ey + 1, 3, 1, EYE);
+            c.rect(ex2 - 1, ey + 1, 3, 1, EYE);
+        }
+        Eyes::Happy => {
+            for x in [ex1, ex2] {
+                c.px(x - 1, ey + 1, EYE);
+                c.px(x, ey, EYE);
+                c.px(x + 1, ey + 1, EYE);
+            }
+        }
+        Eyes::Wink => {
+            c.rect(ex1, ey, 1, 2, EYE);
+            c.rect(ex2 - 1, ey + 1, 3, 1, EYE);
+        }
+        Eyes::X => {
+            for x in [ex1, ex2] {
+                c.px(x - 1, ey - 1, EYE);
+                c.px(x + 1, ey - 1, EYE);
+                c.px(x, ey, EYE);
+                c.px(x - 1, ey + 1, EYE);
+                c.px(x + 1, ey + 1, EYE);
+            }
+        }
+    }
+    top
+}
+
+// ── acessórios ──
+
+fn laptop(c: &mut Canvas, x: i32, f: i32) {
+    c.rect(x, 21, 11, 8, BLACK);
+    c.rect(x + 1, 22, 9, 6, [46, 44, 52, 255]);
+    c.rect(x - 2, 29, 14, 2, GRAY);
+    // "logo" piscando
+    c.px(x + 4, 24, WHITE);
+    c.px(x + 5 + (f % 2), 25, WHITE);
+}
+
+fn mug(c: &mut Canvas, x: i32, y: i32, f: i32) {
+    c.rect(x, y, 5, 5, CREAM);
+    c.rect(x, y, 5, 1, DBROWN);
+    c.rect(x + 5, y + 1, 1, 3, CREAM);
+    c.rect(x, y + 4, 5, 1, [210, 190, 160, 255]);
+    // vapor
+    for i in 0..3 {
+        let yy = y - 2 - i * 2 - (f % 2);
+        c.px(x + 1 + (i + f) % 3, yy, [230, 210, 180, 200]);
+    }
+}
+
+fn magnifier(c: &mut Canvas, x: i32, y: i32) {
+    c.ellipse(x as f32 + 2.5, y as f32 + 2.5, 3.2, 3.2, BLACK);
+    c.ellipse(x as f32 + 2.5, y as f32 + 2.5, 2.2, 2.2, LGRAY);
+    c.px(x + 1, y + 1, WHITE);
+    c.line(x + 1, y + 6, x - 1, y + 9, BLACK);
+}
+
+fn sparkle(c: &mut Canvas, x: i32, y: i32, col: C) {
+    c.px(x, y, col);
+    c.px(x - 1, y, col);
+    c.px(x + 1, y, col);
+    c.px(x, y - 1, col);
+    c.px(x, y + 1, col);
+}
+
+fn draw_frame(c: &mut Canvas, anim: &str, f: u32) {
+    let fi = f as i32;
+    let bob = |n: i32| if fi % 2 == 1 { n } else { 0 };
+    match anim {
+        "idle" => {
+            clawd(c, if f == 2 { 1 } else { 0 }, if f == 3 { Eyes::Closed } else { Eyes::Open }, Arms::Side, 0);
+        }
+        // cafezinho, com um gole
+        "idle@2" => {
+            let sip = f == 3 || f == 4;
+            clawd(c, 0, if sip { Eyes::Closed } else { Eyes::Happy }, Arms::RightAt(if sip { 3 } else { 6 }), 0);
+            mug(c, 26, if sip { 14 } else { 17 }, fi);
+        }
+        "walk" => {
+            let ph = [1, 0, 2, 2, 0, 1][f as usize % 6];
+            clawd(c, -bob(1), Eyes::Right, Arms::Side, ph);
+        }
+        "sit" => {
+            clawd(c, 3, Eyes::Open, Arms::Side, 3);
+            if f == 1 {
+                c.px(BX + 4, 31 - 3 - BH + 3 + 4, EYE);
+            }
+        }
+        "sleep" => {
+            clawd(c, 3, Eyes::Closed, Arms::None, 3);
+            let zy = 10 - fi * 2;
+            c.glyph(25, zy.max(1), G_Z, SKY);
+            if f >= 2 {
+                c.glyph(28, (zy - 4).max(0), G_Z, LGRAY);
+            }
+        }
+        // touca e travesseiro
+        "sleep@2" => {
+            c.rect(2, 27, 28, 4, WHITE);
+            c.rect(2, 30, 28, 1, LGRAY);
+            let top = clawd(c, 2 + bob(0), Eyes::Closed, Arms::None, 3);
+            c.rect(BX - 1, top - 2, BW + 2, 3, WHITE);
+            c.rect(BX + 2, top - 6, BW - 3, 4, BLUE);
+            c.rect(BX + 8, top - 9, 8, 3, BLUE);
+            c.rect(BX + 14, top - 8, 4, 3, BLUE);
+            c.rect(BX + BW, top - 5, 3, 3, WHITE);
+            c.px(BX + 5, top - 4, WHITE);
+            c.px(BX + 11, top - 7, WHITE);
+            let zy = 8 - fi * 2;
+            c.glyph(1, zy.max(0), G_Z, SKY);
+        }
+        "fall" => {
+            clawd(c, 0, Eyes::Wide, Arms::Up, (bob(1) + 1) as u8);
+        }
+        "dragged" => {
+            clawd(c, -2, Eyes::Wide, Arms::Up, [1, 0, 2, 0][f as usize % 4]);
+        }
+        "think" => {
+            clawd(c, 0, Eyes::Up, Arms::Side, 0);
+            for i in 0..=(fi.min(2)) {
+                c.rect(20 + i * 4, 4, 2, 2, GRAY);
+            }
+        }
+        // chapéu de mago + varinha com brilhos
+        "think@2" => {
+            let top = clawd(c, 0, if f == 6 { Eyes::Wink } else { Eyes::Open }, Arms::RightAt(3), 0);
+            c.rect(BX - 2, top - 1, BW + 4, 2, NAVY);
+            c.rect(BX + 3, top - 5, BW - 6, 4, BLUE);
+            c.rect(BX + 3, top - 2, BW - 6, 1, CREAM);
+            c.rect(BX + 6, top - 9, 6, 4, BLUE);
+            c.rect(BX + 8, top - 12, 3, 3, BLUE);
+            c.rect(BX + 6, top - 13, 3, 2, NAVY);
+            c.line(BX + BW + 1, top + 4, BX + BW + 4, top - 2, BROWN);
+            let pts = [(29, 6), (27, 3), (31, 9), (26, 8), (30, 2), (28, 5)];
+            for (i, (x, y)) in pts.iter().enumerate() {
+                if (i as i32 + fi) % 3 == 0 {
+                    sparkle(c, *x, *y, YELLOW);
+                } else if (i as i32 + fi) % 3 == 1 {
+                    c.px(*x, *y, YELLOW);
+                }
+            }
+        }
+        "typing" => {
+            clawd(c, bob(1), Eyes::Right, Arms::RightAt(7 - bob(1)), 0);
+            laptop(c, 20, fi);
+        }
+        // fones de ouvido + notas
+        "typing@3" => {
+            let top = clawd(c, bob(1), Eyes::Closed, Arms::RightAt(7), 0);
+            c.rect(BX - 1, top - 2, BW + 2, 2, NAVY);
+            c.rect(BX - 2, top + 2, 3, 5, NAVY);
+            c.rect(BX + BW - 1, top + 2, 3, 5, NAVY);
+            c.rect(BX - 1, top + 3, 1, 3, BLUE);
+            laptop(c, 20, fi);
+            c.glyph(3 + fi, 6 - fi, G_NOTE, YELLOW);
+            if f >= 2 {
+                c.glyph(25, 2 + fi - 2, G_NOTE, YELLOW);
+            }
+        }
+        // código saindo do laptop
+        "typing@4" => {
+            clawd(c, bob(1), if f == 5 { Eyes::Happy } else { Eyes::Right }, Arms::RightAt(7 - bob(1)), 0);
+            laptop(c, 20, fi);
+            // "</>" subindo
+            let y = 16 - fi * 2;
+            if fi < 5 {
+                let col = [GREEN, GREEN, SKY, SKY, LGRAY][f as usize];
+                c.px(20, y + 1, col);
+                c.px(21, y, col);
+                c.px(21, y + 2, col);
+                c.px(23, y + 2, col);
+                c.px(24, y + 1, col);
+                c.px(24, y, col);
+                c.px(26, y + 1, col);
+                c.px(25, y, col);
+                c.px(25, y + 2, col);
+            }
+            if f == 5 {
+                c.glyph(24, 6, G_EXCL, GREEN);
+            }
+        }
+        // laptop + café
+        "typing@2" => {
+            let sip = f == 4;
+            clawd(c, 0, if sip { Eyes::Closed } else { Eyes::Happy }, Arms::RightAt(7), 0);
+            laptop(c, 20, fi);
+            mug(c, 1, if sip { 14 } else { 18 }, fi);
+        }
+        "read" => {
+            clawd(c, 0, Eyes::Right, Arms::RightAt(5), 0);
+            let (mx, my) = [(22, 14), (24, 13), (25, 14), (23, 15)][f as usize % 4];
+            magnifier(c, mx, my);
+        }
+        // detetive
+        "read@2" => {
+            let top = clawd(c, 0, Eyes::Wink, Arms::RightAt(5), 0);
+            c.rect(BX - 1, top - 1, BW + 2, 2, DBROWN);
+            c.rect(BX + 2, top - 5, BW - 4, 4, BROWN);
+            c.rect(BX + 4, top - 6, BW - 8, 1, BROWN);
+            c.rect(BX + 4, top - 8, 1, 2, BLACK);
+            c.rect(BX + BW - 5, top - 8, 1, 2, BLACK);
+            let (mx, my) = [(22, 14), (24, 12), (25, 14), (23, 15)][f as usize % 4];
+            magnifier(c, mx, my);
+        }
+        "edit" => {
+            clawd(c, 0, Eyes::Right, Arms::RightAt(if f == 2 { 7 } else { 3 }), 0);
+            let (hx, hy) = [(27, 9), (28, 11), (29, 19), (28, 11)][f as usize % 4];
+            c.line(BX + BW + 1, hy + 6, hx, hy + 1, WOOD);
+            c.rect(hx - 2, hy - 2, 5, 3, GRAY);
+            if f == 2 {
+                sparkle(c, 30, 24, YELLOW);
+            }
+        }
+        // lápis no papel
+        "edit@2" => {
+            clawd(c, 0, Eyes::Right, Arms::RightAt(7), 0);
+            c.rect(21, 25, 10, 6, WHITE);
+            c.rect(21, 30, 10, 1, LGRAY);
+            for i in 0..=fi.min(3) {
+                c.rect(23, 26 + i, 2 + i * 2, 1, GRAY);
+            }
+            let px = 24 + fi * 2;
+            c.line(px, 26 + fi.min(3), px + 3, 20 + fi.min(3), YELLOW);
+            c.px(px, 26 + fi.min(3), BLACK);
+            c.px(px + 3, 20 + fi.min(3), PINK);
+        }
+        "wave" => {
+            clawd(c, 0, Eyes::Happy, Arms::RightAt([0, 2, 0, 2][f as usize % 4]), 0);
+        }
+        "jump" => {
+            let dy = [0, -4, -6, -2][f as usize % 4];
+            clawd(c, dy, Eyes::Wide, Arms::Up, if f == 0 { 0 } else { 3 });
+            c.glyph(15, 0, G_EXCL, RED);
+        }
+        "celebrate" => {
+            let dy = [0, -3, -6, -6, -3, 0][f as usize % 6];
+            clawd(c, dy, Eyes::Happy, Arms::Up, if dy < 0 { 3 } else { 0 });
+            let conf = [(3, 3, RED), (27, 5, YELLOW), (8, 1, SKY), (22, 2, PINK), (14, 4, GREEN), (30, 1, RED)];
+            for (i, (x, y, col)) in conf.iter().enumerate() {
+                if (i as u32) < f + 1 {
+                    c.rect(*x, y + fi, 2, 2, *col);
+                }
+            }
+        }
+        // chapéu de festa + estrelinhas
+        "celebrate@2" => {
+            let dy = [0, -2, -4, -4, -2, 0][f as usize % 6];
+            let top = clawd(c, dy, Eyes::Happy, Arms::Up, if dy < 0 { 3 } else { 0 });
+            for i in 0..6 {
+                let w = 7 - i;
+                c.rect(BX + 9 - w / 2, top - 1 - i, w.max(1), 1, if i % 2 == 0 { PINK } else { YELLOW });
+            }
+            c.px(BX + 9, top - 8, WHITE);
+            for (i, (x, y)) in [(2, 6), (29, 4), (4, 14), (28, 13)].iter().enumerate() {
+                if (i as i32 + fi) % 2 == 0 {
+                    sparkle(c, *x, *y, YELLOW);
+                }
+            }
+        }
+        "error" => {
+            clawd(c, 2, Eyes::X, Arms::None, 3);
+            let puff = [(6, 6), (24, 4), (14, 3), (26, 9)][f as usize % 4];
+            c.ellipse(puff.0 as f32, puff.1 as f32, 3.0, 2.0, SMOKE);
+            c.ellipse(puff.0 as f32 + 4.0, puff.1 as f32 + 1.0, 2.0, 2.0, SMOKE);
+            c.glyph(26, 12, G_Q, RED);
+        }
+        "look" => {
+            clawd(c, 0, [Eyes::Left, Eyes::Open, Eyes::Right, Eyes::Open][f as usize % 4], Arms::Side, 0);
+        }
+        _ => {
+            clawd(c, 0, Eyes::Open, Arms::Side, 0);
+        }
+    }
+}
+
+pub fn generate() -> (image::RgbaImage, SheetMeta) {
+    let mut img = image::RgbaImage::new(FW * COLS, FH * ANIMS.len() as u32);
+    let mut animations = BTreeMap::new();
+    for (row, (name, frames, fps, looping)) in ANIMS.iter().enumerate() {
+        for f in 0..*frames {
+            let mut c = Canvas { img: &mut img, ox: (f * FW) as i32, oy: (row as u32 * FH) as i32 };
+            draw_frame(&mut c, name, f);
+        }
+        animations.insert(name.to_string(), Anim { row: row as u32, frames: *frames, fps: *fps, looping: *looping });
+    }
+    (img, SheetMeta { frame_w: FW, frame_h: FH, tint: false, animations })
+}
+
+/// Cópia com faixas coloridas por linha e grade, para desenhar por cima.
+pub fn guide(img: &image::RgbaImage) -> image::RgbaImage {
+    let mut g = image::RgbaImage::new(img.width(), img.height());
+    let bands = [[255, 220, 220, 255], [220, 235, 255, 255]];
+    for (x, y, p) in g.enumerate_pixels_mut() {
+        let row = y / FH;
+        let col = x / FW;
+        let mut base = bands[(row % 2) as usize];
+        if let Some((_, frames, _, _)) = ANIMS.get(row as usize) {
+            if col >= *frames {
+                base = [90, 90, 90, 255]; // frame não usado
+            }
+        }
+        if x % FW == 0 || y % FH == 0 {
+            base = [120, 120, 160, 255];
+        }
+        let s = img.get_pixel(x, y).0;
+        let a = s[3] as u32;
+        *p = image::Rgba([
+            ((s[0] as u32 * a + base[0] as u32 * (255 - a)) / 255) as u8,
+            ((s[1] as u32 * a + base[1] as u32 * (255 - a)) / 255) as u8,
+            ((s[2] as u32 * a + base[2] as u32 * (255 - a)) / 255) as u8,
+            255,
+        ]);
+    }
+    g
+}
+
+/// Tons do corpo para diferenciar vários pets: 0 = original, negativos
+/// escurecem, positivos clareiam. A ordem é a ordem de atribuição.
+pub const SHADES: [f32; 5] = [0.0, -0.25, 0.28, -0.42, 0.48];
+
+/// Pixel do corpo laranja (não mexe em acessórios: madeira, café, chapéus…).
+fn is_body(p: [u8; 4]) -> bool {
+    let [r, g, b, a] = p;
+    a > 0 && r >= 170 && (70..=170).contains(&g) && b < g
+}
+
+/// Cópia do spritesheet com o corpo clareado (k > 0) ou escurecido (k < 0).
+pub fn shaded(img: &image::RgbaImage, k: f32) -> image::RgbaImage {
+    let mut out = img.clone();
+    if k == 0.0 {
+        return out;
+    }
+    for p in out.pixels_mut() {
+        if is_body(p.0) {
+            for ch in 0..3 {
+                let v = p.0[ch] as f32;
+                p.0[ch] = if k > 0.0 { v + (255.0 - v) * k } else { v * (1.0 + k) }.round() as u8;
+            }
+        }
+    }
+    out
+}
+
+pub fn write_assets(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let (img, meta) = generate();
+    img.save(dir.join("spritesheet.png")).map_err(|e| e.to_string())?;
+    guide(&img).save(dir.join("spritesheet_guide.png")).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("animations.json"), serde_json::to_string_pretty(&meta).unwrap()).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn generated_sheet_is_consistent() {
+        let (img, meta) = generate();
+        assert_eq!(img.width(), 256);
+        assert_eq!(meta.animations.len(), ANIMS.len());
+        // Todo frame usado tem algum pixel opaco.
+        for a in meta.animations.values() {
+            for f in 0..a.frames {
+                let opaque = (0..FH).any(|y| (0..FW).any(|x| img.get_pixel(f * FW + x, a.row * FH + y).0[3] > 0));
+                assert!(opaque, "frame vazio na linha {}", a.row);
+            }
+        }
+    }
+    #[test]
+    fn non_loop_holds_last_frame() {
+        let (rgba, meta) = generate();
+        let s = Sheet { meta, rgba, source: String::new() };
+        assert_eq!(s.frame_at("celebrate", 100.0).1, 5);
+        assert_eq!(s.frame_at("inexistente", 0.0).0, s.anim("idle").row);
+    }
+}
