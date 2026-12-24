@@ -22,7 +22,7 @@ jobs:
           - { os: macos-latest, target: x86_64-apple-darwin, archive: tar.gz }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, archive: zip }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -36,7 +36,7 @@ jobs:
         run: |
           name=screen-agents-${GITHUB_REF_NAME}-${{ matrix.target }}
           mkdir "$name"
-          cp README.md "$name/"
+          cp README.md LICENSE "$name/"
           cp -r assets "$name/"
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp target/${{ matrix.target }}/release/screen-agents.exe "$name/"
@@ -45,7 +45,7 @@ jobs:
             cp target/${{ matrix.target }}/release/screen-agents "$name/"
             tar czf "$name.tar.gz" "$name"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.target }}
           path: screen-agents-*.${{ matrix.archive }}
@@ -57,7 +57,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2

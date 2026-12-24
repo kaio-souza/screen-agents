@@ -7,14 +7,20 @@ use std::io::{BufRead, BufReader};
 use std::time::{Duration, SystemTime};
 
 pub fn scan(world: &mut World, max_age: Duration) -> usize {
-    let Some(root) = crate::hooks_install::settings_path().and_then(|p| p.parent().map(|d| d.join("projects"))) else {
+    let Some(root) =
+        crate::hooks_install::settings_path().and_then(|p| p.parent().map(|d| d.join("projects")))
+    else {
         return 0;
     };
-    let Ok(projects) = std::fs::read_dir(root) else { return 0 };
+    let Ok(projects) = std::fs::read_dir(root) else {
+        return 0;
+    };
     let now = SystemTime::now();
     let mut n = 0;
     for proj in projects.flatten() {
-        let Ok(files) = std::fs::read_dir(proj.path()) else { continue };
+        let Ok(files) = std::fs::read_dir(proj.path()) else {
+            continue;
+        };
         for f in files.flatten() {
             let p = f.path();
             if p.extension().and_then(|e| e.to_str()) != Some("jsonl") {
@@ -30,13 +36,18 @@ pub fn scan(world: &mut World, max_age: Duration) -> usize {
             if !fresh {
                 continue;
             }
-            let Some(sid) = p.file_stem().and_then(|s| s.to_str()).map(String::from) else { continue };
+            let Some(sid) = p.file_stem().and_then(|s| s.to_str()).map(String::from) else {
+                continue;
+            };
             if world.get(&sid).is_some() {
                 continue;
             }
             let cwd = read_cwd(&p).unwrap_or_default();
             let s = world.ensure(&sid, &cwd, Origin::Terminal);
-            s.log(LogKind::Info, "found via transcript (real state shows up on the next event)");
+            s.log(
+                LogKind::Info,
+                "found via transcript (real state shows up on the next event)",
+            );
             n += 1;
         }
     }

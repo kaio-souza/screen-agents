@@ -5,7 +5,7 @@
 //! position and makes the pet jitter or slip away from the pointer. X knows the
 //! real position no matter which window is underneath.
 
-use eframe::egui::{pos2, Pos2};
+use eframe::egui::{Pos2, pos2};
 
 pub struct Pointer {
     pub pos: Pos2,

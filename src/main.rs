@@ -14,6 +14,8 @@ mod native;
 mod pet;
 mod server;
 mod sprites;
+#[cfg(windows)]
+mod win_chrome;
 mod world;
 
 use std::sync::{Arc, Mutex};
@@ -43,23 +45,38 @@ fn main() {
         "gen-sprites" => {
             let dir = args.get(1).cloned().unwrap_or_else(|| "assets".into());
             match sprites::write_assets(std::path::Path::new(&dir)) {
-                Ok(()) => println!("sprites written to {dir}/ (spritesheet.png, spritesheet_guide.png, animations.json)"),
+                Ok(()) => println!(
+                    "sprites written to {dir}/ (spritesheet.png, spritesheet_guide.png, animations.json)"
+                ),
                 Err(e) => exit_err(&e),
             }
         }
         "hook" => hook_forward(args.get(1)),
-        "hooks-snippet" => println!("{}", serde_json::to_string_pretty(&hooks_install::snippet()).unwrap()),
+        "hooks-snippet" => println!(
+            "{}",
+            serde_json::to_string_pretty(&hooks_install::snippet()).unwrap()
+        ),
         "install-hooks" | "uninstall-hooks" => {
             let add = cmd == "install-hooks";
             match hooks_install::apply(add) {
                 Ok(b) => {
                     let p = hooks_install::settings_path().unwrap();
-                    println!("{} in {}", if add { "hooks installed" } else { "hooks removed" }, p.display());
+                    println!(
+                        "{} in {}",
+                        if add {
+                            "hooks installed"
+                        } else {
+                            "hooks removed"
+                        },
+                        p.display()
+                    );
                     if let Some(b) = b {
                         println!("backup: {}", b.display());
                     }
                     if add {
-                        println!("restart any open Claude Code sessions for the hooks to take effect.");
+                        println!(
+                            "restart any open Claude Code sessions for the hooks to take effect."
+                        );
                     }
                 }
                 Err(e) => exit_err(&e),
@@ -76,7 +93,9 @@ fn hook_forward(port_arg: Option<&String>) {
     use std::io::Read;
     let mut body = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut body);
-    let port = port_arg.and_then(|p| p.parse().ok()).unwrap_or_else(config::port);
+    let port = port_arg
+        .and_then(|p| p.parse().ok())
+        .unwrap_or_else(config::port);
     let tmux = std::env::var("TMUX_PANE").unwrap_or_default();
     if let Some(out) = forward(&body, port, &tmux) {
         print!("{out}");
@@ -113,7 +132,9 @@ fn run(demo: bool) {
     applog::init();
     // Wayland does not allow positioning windows: we use XWayland (see docs/07-platforms.md).
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var("SCREEN_AGENTS_WAYLAND").as_deref() != Ok("1") {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && std::env::var("SCREEN_AGENTS_WAYLAND").as_deref() != Ok("1")
+    {
         // SAFETY: no other threads exist yet.
         unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
     }
@@ -127,7 +148,10 @@ fn run(demo: bool) {
             .with_transparent(true), // needed for the pets' transparent background
         // Every pet window swaps on the same thread: with vsync, N pets = N waits of
         // ~16 ms per frame (stutters when clicking/switching windows).
-        glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
+        glow_options: eframe::egui_glow::GlowConfiguration {
+            vsync: false,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let res = eframe::run_native(
@@ -150,7 +174,11 @@ mod tests {
     #[test]
     fn forward_is_silent_when_app_is_closed() {
         // free port: grab one and close it
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         assert_eq!(forward(b"{}", port, ""), None);
     }
 
@@ -169,7 +197,8 @@ mod tests {
                 req.extend_from_slice(&buf[..n]);
             }
             let req = String::from_utf8_lossy(&req).to_string();
-            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n{\"ok\":true}  ").unwrap();
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n{\"ok\":true}  ")
+                .unwrap();
             req
         });
         let out = forward(br#"{"hook_event_name":"Stop"}"#, port, "%3\r\nX: y");

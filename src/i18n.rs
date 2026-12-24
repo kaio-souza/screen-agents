@@ -28,7 +28,10 @@ pub fn parse(locale: &str) -> Lang {
 pub fn lang() -> Lang {
     static LANG: OnceLock<Lang> = OnceLock::new();
     *LANG.get_or_init(|| {
-        let loc = std::env::var("SCREEN_AGENTS_LANG").ok().or_else(sys_locale::get_locale).unwrap_or_default();
+        let loc = std::env::var("SCREEN_AGENTS_LANG")
+            .ok()
+            .or_else(sys_locale::get_locale)
+            .unwrap_or_default();
         parse(&loc)
     })
 }
@@ -117,7 +120,10 @@ mod tests {
 
     #[test]
     fn every_key_is_translated() {
-        let keys = ["allow", "deny", "terminal", "may_i", "hi", "done", "oops", "bye", "stopped", "denied", "pinned", "unpinned"];
+        let keys = [
+            "allow", "deny", "terminal", "may_i", "hi", "done", "oops", "bye", "stopped", "denied",
+            "pinned", "unpinned",
+        ];
         for l in [Lang::En, Lang::Pt, Lang::Es, Lang::Fr, Lang::De] {
             for k in keys {
                 assert_ne!(text(l, k), "?", "{k} missing for {l:?}");

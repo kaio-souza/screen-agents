@@ -8,7 +8,11 @@
 use std::path::PathBuf;
 
 fn exe() -> Option<String> {
-    std::env::current_exe().ok()?.canonicalize().ok().map(|p| p.display().to_string())
+    std::env::current_exe()
+        .ok()?
+        .canonicalize()
+        .ok()
+        .map(|p| p.display().to_string())
 }
 
 #[cfg(target_os = "linux")]
@@ -67,7 +71,17 @@ pub fn set(on: bool) -> Result<(), String> {
     if on {
         let exe = exe().ok_or("could not locate the executable")?;
         let exe = exe.trim_start_matches(r"\\?\").to_string();
-        cmd.args(["add", KEY, "/v", "ScreenAgents", "/t", "REG_SZ", "/d", &format!("\"{exe}\""), "/f"]);
+        cmd.args([
+            "add",
+            KEY,
+            "/v",
+            "ScreenAgents",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &format!("\"{exe}\""),
+            "/f",
+        ]);
     } else {
         cmd.args(["delete", KEY, "/v", "ScreenAgents", "/f"]);
     }

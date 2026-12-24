@@ -17,8 +17,15 @@ pub fn line(msg: &str) {
     if let Some(d) = p.parent() {
         let _ = std::fs::create_dir_all(d);
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
-        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&p)
+    {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         let _ = writeln!(f, "[{ts}] {msg}");
     }
 }
@@ -26,10 +33,17 @@ pub fn line(msg: &str) {
 /// Starts a new run: truncates the file if it got large and records panics.
 pub fn init() {
     if let Some(p) = path()
-        && std::fs::metadata(&p).map(|m| m.len() > MAX_BYTES).unwrap_or(false) {
-            let _ = std::fs::remove_file(&p);
-        }
-    line(&format!("start v{} pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
+        && std::fs::metadata(&p)
+            .map(|m| m.len() > MAX_BYTES)
+            .unwrap_or(false)
+    {
+        let _ = std::fs::remove_file(&p);
+    }
+    line(&format!(
+        "start v{} pid {}",
+        env!("CARGO_PKG_VERSION"),
+        std::process::id()
+    ));
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let bt = std::backtrace::Backtrace::force_capture();

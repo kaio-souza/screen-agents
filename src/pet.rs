@@ -1,7 +1,7 @@
 //! The pet's body: physics, brain (weighted intents) and animation choice.
 
 use crate::world::AgentState;
-use eframe::egui::{pos2, vec2, Pos2, Vec2};
+use eframe::egui::{Pos2, Vec2, pos2, vec2};
 use rand::RngExt;
 use std::collections::VecDeque;
 
@@ -151,9 +151,18 @@ impl Pet {
         let mut rng = rand::rng();
         let w = (bounds.width - self.size).max(1.0);
         let (lo, hi) = self.home.unwrap_or((0.0, w));
-        let wander = |speed: f32| Intent::Wander { target_x: if hi > lo { rand::rng().random_range(lo..hi) } else { lo }, speed };
+        let wander = |speed: f32| Intent::Wander {
+            target_x: if hi > lo {
+                rand::rng().random_range(lo..hi)
+            } else {
+                lo
+            },
+            speed,
+        };
         let (intent, secs) = match state {
-            AgentState::Idle if sleep_enabled && self.idle_for > SLEEP_AFTER_S => (Intent::Sleep, 30.0),
+            AgentState::Idle if sleep_enabled && self.idle_for > SLEEP_AFTER_S => {
+                (Intent::Sleep, 30.0)
+            }
             AgentState::Idle | AgentState::Done => {
                 let items = [
                     (wander(60.0), 5),
@@ -184,7 +193,11 @@ impl Pet {
             }
             AgentState::Error => (Intent::Act("error"), 4.0),
             AgentState::Leaving => {
-                let dir = if self.center().x < bounds.width / 2.0 { -1.0 } else { 1.0 };
+                let dir = if self.center().x < bounds.width / 2.0 {
+                    -1.0
+                } else {
+                    1.0
+                };
                 (Intent::Exit { dir }, 999.0)
             }
         };
@@ -192,7 +205,14 @@ impl Pet {
     }
 
     /// Advances the simulation. `celebrate_dur` is the celebrate animation length.
-    pub fn tick(&mut self, dt: f32, state: AgentState, bounds: Bounds, sleep_enabled: bool, celebrate_dur: f32) {
+    pub fn tick(
+        &mut self,
+        dt: f32,
+        state: AgentState,
+        bounds: Bounds,
+        sleep_enabled: bool,
+        celebrate_dur: f32,
+    ) {
         let dt = dt.min(0.05);
         self.anim_t += dt;
         self.greet_cooldown -= dt;
@@ -271,17 +291,43 @@ impl Pet {
         // walk back before doing anything else.
         if let Some((lo, hi)) = self.home {
             let away = self.pos.x < lo - 2.0 || self.pos.x > hi + 2.0;
-            let busy = matches!(self.intent, Intent::Wander { .. } | Intent::Exit { .. } | Intent::Celebrate | Intent::Greet { .. });
-            if away && !busy && !self.pinned && self.on_ground && !matches!(state, AgentState::Leaving) {
-                let target_x = if self.pos.x < lo { lo + (hi - lo) * 0.3 } else { hi - (hi - lo) * 0.3 };
-                self.set_intent(Intent::Wander { target_x, speed: 90.0 }, 8.0);
+            let busy = matches!(
+                self.intent,
+                Intent::Wander { .. }
+                    | Intent::Exit { .. }
+                    | Intent::Celebrate
+                    | Intent::Greet { .. }
+            );
+            if away
+                && !busy
+                && !self.pinned
+                && self.on_ground
+                && !matches!(state, AgentState::Leaving)
+            {
+                let target_x = if self.pos.x < lo {
+                    lo + (hi - lo) * 0.3
+                } else {
+                    hi - (hi - lo) * 0.3
+                };
+                self.set_intent(
+                    Intent::Wander {
+                        target_x,
+                        speed: 90.0,
+                    },
+                    8.0,
+                );
             }
         }
         self.intent_left -= dt;
         if self.intent_left <= 0.0 && !self.pinned {
             self.brain(state, bounds, sleep_enabled);
         }
-        if self.pinned && !matches!(self.intent, Intent::Act(_) | Intent::Idle | Intent::Sit | Intent::Sleep) {
+        if self.pinned
+            && !matches!(
+                self.intent,
+                Intent::Act(_) | Intent::Idle | Intent::Sit | Intent::Sleep
+            )
+        {
             self.set_intent(Intent::Idle, 1.0);
         }
 
@@ -349,7 +395,12 @@ impl Pet {
     }
 
     pub fn greet(&mut self, other_x: f32) {
-        self.set_intent(Intent::Greet { facing_right: other_x > self.pos.x }, 1.5);
+        self.set_intent(
+            Intent::Greet {
+                facing_right: other_x > self.pos.x,
+            },
+            1.5,
+        );
         self.greet_cooldown = 20.0;
     }
 
@@ -362,7 +413,10 @@ impl Pet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const B: Bounds = Bounds { width: 1000.0, floor: 700.0 };
+    const B: Bounds = Bounds {
+        width: 1000.0,
+        floor: 700.0,
+    };
 
     #[test]
     fn falls_to_floor() {

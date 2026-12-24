@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use crate::world::{Decision, World};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -13,7 +13,9 @@ pub type Repaint = Arc<dyn Fn() + Send + Sync>;
 
 pub fn decision_json(d: Decision) -> Value {
     match d {
-        Decision::Allow => json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}),
+        Decision::Allow => {
+            json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}})
+        }
         Decision::Deny => json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
             "decision": {"behavior": "deny", "message": "Denied by the user via Screen Agents"}}}),
         Decision::Terminal => json!({}),
@@ -43,10 +45,19 @@ pub fn spawn(world: Arc<Mutex<World>>, config: Arc<Mutex<Config>>, repaint: Repa
 
 fn respond(req: tiny_http::Request, status: u16, body: String) {
     let header = tiny_http::Header::from_bytes("Content-Type", "application/json").unwrap();
-    let _ = req.respond(tiny_http::Response::from_string(body).with_status_code(status).with_header(header));
+    let _ = req.respond(
+        tiny_http::Response::from_string(body)
+            .with_status_code(status)
+            .with_header(header),
+    );
 }
 
-fn handle(mut req: tiny_http::Request, world: Arc<Mutex<World>>, config: Arc<Mutex<Config>>, repaint: Repaint) {
+fn handle(
+    mut req: tiny_http::Request,
+    world: Arc<Mutex<World>>,
+    config: Arc<Mutex<Config>>,
+    repaint: Repaint,
+) {
     let url = req.url().to_string();
     match (req.method(), url.as_str()) {
         (tiny_http::Method::Get, "/health") => {
@@ -56,7 +67,8 @@ fn handle(mut req: tiny_http::Request, world: Arc<Mutex<World>>, config: Arc<Mut
                 .iter()
                 .map(|s| json!({"id": s.id, "project": s.project, "state": s.state.label(), "origin": s.origin.label(), "log": s.log.len()}))
                 .collect();
-            let body = json!({"ok": true, "events": w.events_received, "sessions": sessions}).to_string();
+            let body =
+                json!({"ok": true, "events": w.events_received, "sessions": sessions}).to_string();
             drop(w);
             return respond(req, 200, body);
         }
@@ -70,7 +82,12 @@ fn handle(mut req: tiny_http::Request, world: Arc<Mutex<World>>, config: Arc<Mut
         .map(|h| h.value.as_str().trim().to_string())
         .filter(|v| v.starts_with('%')); // an unset variable arrives empty or literal
     let mut body = String::new();
-    if req.as_reader().take(MAX_BODY).read_to_string(&mut body).is_err() {
+    if req
+        .as_reader()
+        .take(MAX_BODY)
+        .read_to_string(&mut body)
+        .is_err()
+    {
         return respond(req, 400, "{}".into());
     }
     let Ok(v) = serde_json::from_str::<Value>(&body) else {
@@ -85,7 +102,10 @@ fn handle(mut req: tiny_http::Request, world: Arc<Mutex<World>>, config: Arc<Mut
     let Some(wait) = wait else {
         return respond(req, 200, "{}".into());
     };
-    let decision = wait.rx.recv_timeout(Duration::from_secs(timeout)).unwrap_or(Decision::Terminal);
+    let decision = wait
+        .rx
+        .recv_timeout(Duration::from_secs(timeout))
+        .unwrap_or(Decision::Terminal);
     {
         let mut w = world.lock().unwrap();
         w.remove_pending(&wait.session_id, wait.perm_id);

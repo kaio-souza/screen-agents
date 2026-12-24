@@ -1,6 +1,6 @@
 //! Generates and merges the hook configuration into `~/.claude/settings.json` (G28).
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 
 pub const EVENTS: &[&str] = &[
@@ -69,13 +69,21 @@ fn is_ours(group: &Value) -> bool {
         .and_then(Value::as_array)
         .map(|hs| {
             hs.iter().any(|h| {
-                if h.get("command").and_then(Value::as_str).map(|c| c.ends_with(MARK)).unwrap_or(false) {
+                if h.get("command")
+                    .and_then(Value::as_str)
+                    .map(|c| c.ends_with(MARK))
+                    .unwrap_or(false)
+                {
                     return true;
                 }
                 // legacy format (http hook) — replaced on reinstall
                 h.get("url")
                     .and_then(Value::as_str)
-                    .map(|u| u.starts_with("http://127.0.0.1:") && u.ends_with("/hook") && h.get("allowedEnvVars").is_some())
+                    .map(|u| {
+                        u.starts_with("http://127.0.0.1:")
+                            && u.ends_with("/hook")
+                            && h.get("allowedEnvVars").is_some()
+                    })
                     .unwrap_or(false)
             })
         })
@@ -116,9 +124,15 @@ pub fn merge(mut settings: Value, add: bool) -> Value {
 
 /// Installed and pointing at this executable (the binary may have moved).
 pub fn is_current() -> bool {
-    let Some(p) = settings_path() else { return false };
-    let Ok(s) = std::fs::read_to_string(p) else { return false };
-    let Ok(v) = serde_json::from_str::<Value>(&s) else { return false };
+    let Some(p) = settings_path() else {
+        return false;
+    };
+    let Ok(s) = std::fs::read_to_string(p) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&s) else {
+        return false;
+    };
     has_current(&v, &hook_command())
 }
 
@@ -127,16 +141,28 @@ fn has_current(v: &Value, want: &str) -> bool {
     EVENTS.iter().all(|e| {
         v.pointer(&format!("/hooks/{e}"))
             .and_then(Value::as_array)
-            .map(|a| a.iter().any(|g| g.pointer("/hooks/0/command").and_then(Value::as_str) == Some(want)))
+            .map(|a| {
+                a.iter()
+                    .any(|g| g.pointer("/hooks/0/command").and_then(Value::as_str) == Some(want))
+            })
             .unwrap_or(false)
     })
 }
 
 pub fn is_installed() -> bool {
-    let Some(p) = settings_path() else { return false };
-    let Ok(s) = std::fs::read_to_string(p) else { return false };
-    let Ok(v) = serde_json::from_str::<Value>(&s) else { return false };
-    v.pointer("/hooks/PreToolUse").and_then(Value::as_array).map(|a| a.iter().any(is_ours)).unwrap_or(false)
+    let Some(p) = settings_path() else {
+        return false;
+    };
+    let Ok(s) = std::fs::read_to_string(p) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&s) else {
+        return false;
+    };
+    v.pointer("/hooks/PreToolUse")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().any(is_ours))
+        .unwrap_or(false)
 }
 
 /// Writes with a backup. Returns the backup path (if a file existed).
@@ -144,8 +170,12 @@ pub fn apply(add: bool) -> Result<Option<PathBuf>, String> {
     let path = settings_path().ok_or("home directory not found")?;
     let (current, backup) = match std::fs::read_to_string(&path) {
         Ok(s) => {
-            let v: Value = serde_json::from_str(&s).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
-            let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let v: Value = serde_json::from_str(&s)
+                .map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
             let b = path.with_file_name(format!("settings.json.bak-{ts}"));
             std::fs::write(&b, &s).map_err(|e| format!("backup failed: {e}"))?;
             (v, Some(b))
@@ -156,7 +186,8 @@ pub fn apply(add: bool) -> Result<Option<PathBuf>, String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(&new).unwrap() + "\n").map_err(|e| e.to_string())?;
+    std::fs::write(&path, serde_json::to_string_pretty(&new).unwrap() + "\n")
+        .map_err(|e| e.to_string())?;
     Ok(backup)
 }
 
@@ -182,7 +213,10 @@ mod tests {
         let want = hook_command();
         let installed = merge(json!({}), true);
         assert!(has_current(&installed, &want));
-        assert!(!has_current(&installed, "\"/somewhere/else\" hook 1 #screen-agents"));
+        assert!(!has_current(
+            &installed,
+            "\"/somewhere/else\" hook 1 #screen-agents"
+        ));
         assert!(!has_current(&json!({}), &want));
         // a legacy http entry is recognized as ours and replaced
         let legacy = json!({ "hooks": { "Stop": [{ "hooks": [{
@@ -191,7 +225,6 @@ mod tests {
         assert_eq!(upgraded["hooks"]["Stop"].as_array().unwrap().len(), 1);
         assert_eq!(upgraded["hooks"]["Stop"][0]["hooks"][0]["type"], "command");
     }
-
 
     #[test]
     fn merge_is_idempotent_and_preserves_user_hooks() {

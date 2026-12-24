@@ -7,8 +7,8 @@ use crate::server::Repaint;
 use crate::sprites::Sheet;
 use crate::world::{AgentState, Decision, LogKind, Origin, World};
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, Sense, Stroke, TextureHandle, TextureOptions,
-    Vec2, ViewportBuilder, ViewportCommand, ViewportId,
+    self, Align2, Color32, CornerRadius, FontId, Rect, Sense, Stroke, TextureHandle,
+    TextureOptions, Vec2, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -57,6 +57,8 @@ pub struct App {
     hooks_installed: bool,
     last_t: f64,
     last_level: f64,
+    #[cfg(windows)]
+    chrome_pets: usize,
     monitor: Vec2,
 }
 
@@ -71,9 +73,10 @@ fn startup_setup(cfg: &Config) -> Option<String> {
         }
     }
     if cfg.autostart
-        && let Err(e) = crate::autostart::set(true) {
-            msgs.push(format!("autostart: {e}"));
-        }
+        && let Err(e) = crate::autostart::set(true)
+    {
+        msgs.push(format!("autostart: {e}"));
+    }
     for m in &msgs {
         crate::applog::line(m);
     }
@@ -98,7 +101,11 @@ fn pet_color(pets: &[Pet], id: &str, cwd: &str, tint: bool) -> Color32 {
     if tint {
         return project_color(cwd);
     }
-    let shade = pets.iter().find(|p| p.session_id == id).map(|p| p.shade).unwrap_or(0);
+    let shade = pets
+        .iter()
+        .find(|p| p.session_id == id)
+        .map(|p| p.shade)
+        .unwrap_or(0);
     let [r, g, b] = crate::sprites::body_color(shade);
     Color32::from_rgb(r, g, b)
 }
@@ -113,7 +120,12 @@ pub fn project_color(cwd: &str) -> Color32 {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, world: Arc<Mutex<World>>, config: Arc<Mutex<Config>>, demo: bool) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        world: Arc<Mutex<World>>,
+        config: Arc<Mutex<Config>>,
+        demo: bool,
+    ) -> Self {
         let ctx = cc.egui_ctx.clone();
         let repaint: Repaint = Arc::new(move || ctx.request_repaint());
         crate::server::spawn(world.clone(), config.clone(), repaint.clone());
@@ -141,11 +153,17 @@ impl App {
             .enumerate()
             .map(|(i, k)| {
                 let rgba = crate::sprites::shaded(&sheet.rgba, *k);
-                let img = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
-                cc.egui_ctx.load_texture(format!("spritesheet-{i}"), img, TextureOptions::NEAREST) // G15
+                let img = egui::ColorImage::from_rgba_unmultiplied(
+                    [rgba.width() as usize, rgba.height() as usize],
+                    rgba.as_raw(),
+                );
+                cc.egui_ctx
+                    .load_texture(format!("spritesheet-{i}"), img, TextureOptions::NEAREST) // G15
             })
             .collect();
-        let home = dirs::home_dir().map(|h| h.display().to_string()).unwrap_or_default();
+        let home = dirs::home_dir()
+            .map(|h| h.display().to_string())
+            .unwrap_or_default();
         Self {
             world,
             config,
@@ -161,21 +179,33 @@ impl App {
             selected: None,
             message: String::new(),
             confirm_adopt: false,
-            form: NewAgentForm { cwd: home, prompt: String::new(), mode: 0 },
+            form: NewAgentForm {
+                cwd: home,
+                prompt: String::new(),
+                mode: 0,
+            },
             hooks_installed: crate::hooks_install::is_installed(),
             last_t: 0.0,
             last_level: 0.0,
+            #[cfg(windows)]
+            chrome_pets: 0,
             monitor: vec2(1920.0, 1080.0),
         }
     }
 
     fn bounds(&self, cfg: &Config) -> Bounds {
-        Bounds { width: self.monitor.x, floor: self.monitor.y - cfg.floor_margin }
+        Bounds {
+            width: self.monitor.x,
+            floor: self.monitor.y - cfg.floor_margin,
+        }
     }
 
     fn answer(&self, sid: &str, perm_id: u64, d: Decision) {
         let w = self.world.lock().unwrap();
-        if let Some(p) = w.get(sid).and_then(|s| s.pending.iter().find(|p| p.id == perm_id)) {
+        if let Some(p) = w
+            .get(sid)
+            .and_then(|s| s.pending.iter().find(|p| p.id == perm_id))
+        {
             p.answer(d);
         }
     }
@@ -187,15 +217,28 @@ impl App {
         let mut w = self.world.lock().unwrap();
         w.tick();
         // Pets that finished leaving take their session with them.
-        let gone: Vec<String> = self.pets.iter().filter(|p| p.gone).map(|p| p.session_id.clone()).collect();
+        let gone: Vec<String> = self
+            .pets
+            .iter()
+            .filter(|p| p.gone)
+            .map(|p| p.session_id.clone())
+            .collect();
         w.sessions.retain(|s| !gone.contains(&s.id));
-        let visible: Vec<&crate::world::Session> = w.sessions.iter().filter(|s| !s.hidden).take(cfg.max_pets).collect();
-        self.pets.retain(|p| visible.iter().any(|s| s.id == p.session_id));
+        let visible: Vec<&crate::world::Session> = w
+            .sessions
+            .iter()
+            .filter(|s| !s.hidden)
+            .take(cfg.max_pets)
+            .collect();
+        self.pets
+            .retain(|p| visible.iter().any(|s| s.id == p.session_id));
         for s in &visible {
             if !self.pets.iter().any(|p| p.session_id == s.id) {
                 // Least-used shade among current pets (so several don't blend together).
                 let n = crate::sprites::SHADES.len();
-                let shade = (0..n).min_by_key(|i| (self.pets.iter().filter(|p| p.shade == *i).count(), *i)).unwrap_or(0);
+                let shade = (0..n)
+                    .min_by_key(|i| (self.pets.iter().filter(|p| p.shade == *i).count(), *i))
+                    .unwrap_or(0);
                 let mut pet = Pet::new(&s.id, bounds, size);
                 pet.shade = shade;
                 self.pets.push(pet);
@@ -211,12 +254,23 @@ impl App {
             .iter()
             .map(|s| {
                 let fresh = s.activity_at.elapsed().as_secs_f32() < BUBBLE_SECS * 2.0;
-                let perm = s.pending.front().map(|p| (p.id, p.summary.clone(), s.pending.len()));
+                let perm = s
+                    .pending
+                    .front()
+                    .map(|p| (p.id, p.summary.clone(), s.pending.len()));
                 let bubble = if perm.is_some() {
                     None
                 } else if self.hovered.contains_key(&s.id) {
-                    let sub = s.subagents.first().map(|a| format!("\n+ {}: {}", a.agent_type, a.activity)).unwrap_or_default();
-                    let act = if s.activity.is_empty() { String::new() } else { format!("\n{}", s.activity) };
+                    let sub = s
+                        .subagents
+                        .first()
+                        .map(|a| format!("\n+ {}: {}", a.agent_type, a.activity))
+                        .unwrap_or_default();
+                    let act = if s.activity.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\n{}", s.activity)
+                    };
                     Some(format!("{} — {}{}{}", s.project, s.state.label(), act, sub))
                 } else if s.activity.is_empty() {
                     None
@@ -256,7 +310,8 @@ impl App {
         for i in 0..n {
             for j in i + 1..n {
                 let (a, b) = (&self.pets[i], &self.pets[j]);
-                if a.can_greet() && b.can_greet() && (a.pos.x - b.pos.x).abs() < 40.0 + a.size * 0.5 {
+                if a.can_greet() && b.can_greet() && (a.pos.x - b.pos.x).abs() < 40.0 + a.size * 0.5
+                {
                     let (ax, bx) = (a.pos.x, b.pos.x);
                     self.pets[i].greet(bx);
                     self.pets[j].greet(ax);
@@ -273,7 +328,9 @@ impl App {
         let mut order: Vec<usize> = (0..self.pets.len())
             .filter(|&i| {
                 let p = &self.pets[i];
-                views.iter().any(|v| v.id == p.session_id && v.state != AgentState::Leaving)
+                views
+                    .iter()
+                    .any(|v| v.id == p.session_id && v.state != AgentState::Leaving)
             })
             .collect();
         order.sort_by(|&a, &b| self.pets[a].pos.x.total_cmp(&self.pets[b].pos.x));
@@ -283,14 +340,26 @@ impl App {
             let s = self.pets[i].size;
             let pad = (BUBBLE_W / 2.0).min((slice / 2.0 - s * 0.75).max(s / 2.0));
             let (c_lo, c_hi) = (k as f32 * slice + pad, (k as f32 + 1.0) * slice - pad);
-            let (lo, hi) = if c_hi > c_lo { (c_lo, c_hi) } else { let c = (k as f32 + 0.5) * slice; (c, c) };
+            let (lo, hi) = if c_hi > c_lo {
+                (c_lo, c_hi)
+            } else {
+                let c = (k as f32 + 0.5) * slice;
+                (c, c)
+            };
             let max_x = (bounds.width - s).max(0.0);
-            self.pets[i].home = Some(((lo - s / 2.0).clamp(0.0, max_x), (hi - s / 2.0).clamp(0.0, max_x)));
+            self.pets[i].home = Some((
+                (lo - s / 2.0).clamp(0.0, max_x),
+                (hi - s / 2.0).clamp(0.0, max_x),
+            ));
         }
     }
 
     fn pet_window(&mut self, ctx: &egui::Context, idx: usize, v: &View, t: f64) {
-        let tint = if self.sheet.meta.tint { v.color } else { Color32::WHITE };
+        let tint = if self.sheet.meta.tint {
+            v.color
+        } else {
+            Color32::WHITE
+        };
         let ppp = ctx.pixels_per_point();
         let s = self.pets[idx].size;
         let mini = s * 0.5;
@@ -318,7 +387,10 @@ impl App {
 
         let pet = &self.pets[idx];
         let max_x = (self.monitor.x - w).max(0.0);
-        let win_pos = pos2((pet.pos.x + s / 2.0 - w / 2.0).clamp(0.0, max_x).round(), pet.pos.y.max(0.0).round());
+        let win_pos = pos2(
+            (pet.pos.x + s / 2.0 - w / 2.0).clamp(0.0, max_x).round(),
+            pet.pos.y.max(0.0).round(),
+        );
         let sprite_x = (pet.pos.x - win_pos.x).clamp(0.0, w - s);
 
         let base = ViewportBuilder::default()
@@ -338,7 +410,10 @@ impl App {
 
         // Re-apply always-on-top periodically (some WMs drop it).
         if t - self.last_level > 5.0 {
-            ctx.send_viewport_cmd_to(vid, ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
+            ctx.send_viewport_cmd_to(
+                vid,
+                ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop),
+            );
         }
 
         let sheet = &self.sheet;
@@ -360,7 +435,10 @@ impl App {
             if !pet.facing_right {
                 std::mem::swap(&mut u0, &mut u1);
             }
-            let uv = Rect::from_min_max(pos2(u0, row as f32 * fh / ih), pos2(u1, (row as f32 + 1.0) * fh / ih));
+            let uv = Rect::from_min_max(
+                pos2(u0, row as f32 * fh / ih),
+                pos2(u1, (row as f32 + 1.0) * fh / ih),
+            );
             painter.image(tex, sprite, uv, tint);
 
             // Mini-pets (subagents), each animated for its own state.
@@ -371,29 +449,51 @@ impl App {
                     pos2((mf as f32 + 1.0) * fw / iw, (mrow as f32 + 1.0) * fh / ih),
                 );
                 let slot = (i / 2 + 1) as f32;
-                let x = if i % 2 == 0 { sprite.min.x - slot * mini } else { sprite.max.x + (slot - 1.0) * mini };
+                let x = if i % 2 == 0 {
+                    sprite.min.x - slot * mini
+                } else {
+                    sprite.max.x + (slot - 1.0) * mini
+                };
                 let r = Rect::from_min_size(pos2(x, h - mini), vec2(mini, mini));
                 painter.image(tex, r, muv, tint.gamma_multiply(0.9));
             }
             if v.minis.len() > 4 {
-                painter.text(pos2(sprite.max.x, h - mini - 2.0), Align2::LEFT_BOTTOM, format!("+{}", v.minis.len() - 4), FontId::proportional(11.0), Color32::WHITE);
+                painter.text(
+                    pos2(sprite.max.x, h - mini - 2.0),
+                    Align2::LEFT_BOTTOM,
+                    format!("+{}", v.minis.len() - 4),
+                    FontId::proportional(11.0),
+                    Color32::WHITE,
+                );
             }
 
             // Sprite interaction.
-            let resp = ui.interact(sprite, ui.scope_id().with(("pet-sprite", &v.id)), Sense::click_and_drag());
+            let resp = ui.interact(
+                sprite,
+                ui.scope_id().with(("pet-sprite", &v.id)),
+                Sense::click_and_drag(),
+            );
             hovered = resp.hovered();
             if resp.drag_started() && new_grab.is_none() {
                 if let Some(ptr) = crate::cursor::query(ppp) {
                     new_grab = Some(ptr.pos - pet.pos);
-                } else if let (Some(l), Some(r)) = ui.input(|i| (i.pointer.latest_pos(), i.viewport().inner_rect)) {
+                } else if let (Some(l), Some(r)) =
+                    ui.input(|i| (i.pointer.latest_pos(), i.viewport().inner_rect))
+                {
                     new_grab = Some(r.min + l.to_vec2() - pet.pos);
                 }
             }
             // Without X11 (Windows/macOS): follow the pointer through local events.
-            if resp.dragged() && crate::cursor::query(ppp).is_none()
-                && let (Some(l), Some(r), Some(off)) = (ui.input(|i| i.pointer.latest_pos()), ui.input(|i| i.viewport().inner_rect), new_grab) {
-                    pet.drag_to(r.min + l.to_vec2() - off, t);
-                }
+            if resp.dragged()
+                && crate::cursor::query(ppp).is_none()
+                && let (Some(l), Some(r), Some(off)) = (
+                    ui.input(|i| i.pointer.latest_pos()),
+                    ui.input(|i| i.viewport().inner_rect),
+                    new_grab,
+                )
+            {
+                pet.drag_to(r.min + l.to_vec2() - off, t);
+            }
             if resp.drag_stopped() && pet.dragging {
                 pet.release();
                 new_grab = None;
@@ -405,7 +505,11 @@ impl App {
                 action = Some(PetAction::TogglePin);
             }
             if hovered {
-                ui.ctx().set_cursor_icon(if pet.dragging { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                ui.ctx().set_cursor_icon(if pet.dragging {
+                    egui::CursorIcon::Grabbing
+                } else {
+                    egui::CursorIcon::Grab
+                });
             }
         });
 
@@ -414,9 +518,15 @@ impl App {
         let frames = self.bubble_frames.entry(v.id.clone()).or_insert(0);
         if has_bubble {
             *frames = frames.saturating_add(1);
-            let bh = if v.perm.is_some() { BUBBLE_PERM_H } else { BUBBLE_INFO_H };
+            let bh = if v.perm.is_some() {
+                BUBBLE_PERM_H
+            } else {
+                BUBBLE_INFO_H
+            };
             let bw = BUBBLE_W;
-            let bx = (sprite_center_x - bw / 2.0).clamp(0.0, (self.monitor.x - bw).max(0.0)).round();
+            let bx = (sprite_center_x - bw / 2.0)
+                .clamp(0.0, (self.monitor.x - bw).max(0.0))
+                .round();
             let by = (win_pos.y - bh).max(0.0).round();
             // Created invisible and shown only once drawn (no black frame).
             let bbuilder = base
@@ -433,20 +543,55 @@ impl App {
                 let br = Rect::from_min_size(pos2(2.0, 2.0), vec2(bw - 4.0, bh - 10.0));
                 draw_bubble(painter, br, tail);
                 let text = v.perm.as_ref().map(|(_, s, n)| {
-                    if *n > 1 { format!("{} {s}  (+{})", tr("may_i"), n - 1) } else { format!("{} {s}", tr("may_i")) }
+                    if *n > 1 {
+                        format!("{} {s}  (+{})", tr("may_i"), n - 1)
+                    } else {
+                        format!("{} {s}", tr("may_i"))
+                    }
                 });
                 let text = text.or_else(|| v.bubble.clone()).unwrap_or_default();
-                let galley = painter.layout(text, FontId::proportional(12.5), Color32::from_rgb(30, 30, 40), br.width() - 16.0);
-                let clip = Rect::from_min_size(br.min + vec2(8.0, 6.0), vec2(br.width() - 16.0, if v.perm.is_some() { 48.0 } else { br.height() - 12.0 }));
-                painter.with_clip_rect(clip).galley(clip.min, galley, Color32::BLACK);
+                let galley = painter.layout(
+                    text,
+                    FontId::proportional(12.5),
+                    Color32::from_rgb(30, 30, 40),
+                    br.width() - 16.0,
+                );
+                let clip = Rect::from_min_size(
+                    br.min + vec2(8.0, 6.0),
+                    vec2(
+                        br.width() - 16.0,
+                        if v.perm.is_some() {
+                            48.0
+                        } else {
+                            br.height() - 12.0
+                        },
+                    ),
+                );
+                painter
+                    .with_clip_rect(clip)
+                    .galley(clip.min, galley, Color32::BLACK);
                 if let Some((pid, _, _)) = &v.perm {
                     let y = br.max.y - 30.0;
                     let b = (br.width() - 24.0) / 3.0;
-                    let mk = |i: f32| Rect::from_min_size(pos2(br.min.x + 6.0 + i * (b + 6.0), y), vec2(b, 24.0));
-                    if ui.put(mk(0.0), egui::Button::new(tr("allow")).fill(Color32::from_rgb(70, 160, 90))).clicked() {
+                    let mk = |i: f32| {
+                        Rect::from_min_size(pos2(br.min.x + 6.0 + i * (b + 6.0), y), vec2(b, 24.0))
+                    };
+                    if ui
+                        .put(
+                            mk(0.0),
+                            egui::Button::new(tr("allow")).fill(Color32::from_rgb(70, 160, 90)),
+                        )
+                        .clicked()
+                    {
                         action = Some(PetAction::Answer(*pid, Decision::Allow));
                     }
-                    if ui.put(mk(1.0), egui::Button::new(tr("deny")).fill(Color32::from_rgb(190, 70, 70))).clicked() {
+                    if ui
+                        .put(
+                            mk(1.0),
+                            egui::Button::new(tr("deny")).fill(Color32::from_rgb(190, 70, 70)),
+                        )
+                        .clicked()
+                    {
                         action = Some(PetAction::Answer(*pid, Decision::Deny));
                     }
                     if ui.put(mk(2.0), egui::Button::new(tr("terminal"))).clicked() {
@@ -478,7 +623,11 @@ impl App {
             Some(PetAction::TogglePin) => {
                 let p = &mut self.pets[idx];
                 p.pinned = !p.pinned;
-                let msg = if p.pinned { tr("pinned") } else { tr("unpinned") };
+                let msg = if p.pinned {
+                    tr("pinned")
+                } else {
+                    tr("unpinned")
+                };
                 if let Some(s) = self.world.lock().unwrap().get_mut(&v.id) {
                     s.say(msg);
                 }
@@ -617,18 +766,27 @@ impl App {
     }
 
     fn details_window(&mut self, ctx: &egui::Context) {
-        let Some(sid) = self.selected.clone() else { return };
+        let Some(sid) = self.selected.clone() else {
+            return;
+        };
         if self.world.lock().unwrap().get(&sid).is_none() {
             self.selected = None;
             return;
         }
-        let builder = ViewportBuilder::default().with_title("Screen Agents — details").with_inner_size([540.0, 660.0]);
+        let builder = ViewportBuilder::default()
+            .with_title("Screen Agents — details")
+            .with_inner_size([540.0, 660.0]);
         let mut close = false;
         let mut answer = None;
         let mut send = false;
         let mut adopt = false;
         let mut toggle_pin = false;
-        let pinned = self.pets.iter().find(|p| p.session_id == sid).map(|p| p.pinned).unwrap_or(false);
+        let pinned = self
+            .pets
+            .iter()
+            .find(|p| p.session_id == sid)
+            .map(|p| p.pinned)
+            .unwrap_or(false);
         let dot = {
             let w = self.world.lock().unwrap();
             let cwd = w.get(&sid).map(|s| s.cwd.clone()).unwrap_or_default();
@@ -748,17 +906,18 @@ impl App {
         if let Some((pid, d)) = answer {
             self.answer(&sid, pid, d);
         }
-        if toggle_pin
-            && let Some(p) = self.pets.iter_mut().find(|p| p.session_id == sid) {
-                p.pinned = !p.pinned;
-            }
+        if toggle_pin && let Some(p) = self.pets.iter_mut().find(|p| p.session_id == sid) {
+            p.pinned = !p.pinned;
+        }
         if adopt {
             crate::messaging::adopt_as_native(&self.world, &sid);
             self.confirm_adopt = false;
         }
         if send {
             let text = std::mem::take(&mut self.message);
-            if let Err(e) = crate::messaging::send(self.world.clone(), self.repaint.clone(), &sid, &text, mode) {
+            if let Err(e) =
+                crate::messaging::send(self.world.clone(), self.repaint.clone(), &sid, &text, mode)
+            {
                 self.message = text;
                 if let Some(s) = self.world.lock().unwrap().get_mut(&sid) {
                     s.log(LogKind::Error, format!("not sent: {e}"));
@@ -790,10 +949,23 @@ fn draw_bubble(p: &egui::Painter, r: Rect, tail_x: f32) {
     let fill = Color32::from_rgb(252, 252, 255);
     let stroke = Stroke::new(1.5, Color32::from_rgb(40, 40, 60));
     let tx = tail_x.clamp(r.min.x + 14.0, r.max.x - 14.0);
-    let tail = vec![pos2(tx - 7.0, r.max.y - 1.0), pos2(tx + 7.0, r.max.y - 1.0), pos2(tx, r.max.y + 8.0)];
+    let tail = vec![
+        pos2(tx - 7.0, r.max.y - 1.0),
+        pos2(tx + 7.0, r.max.y - 1.0),
+        pos2(tx, r.max.y + 8.0),
+    ];
     p.add(egui::Shape::convex_polygon(tail.clone(), fill, stroke));
-    p.rect(r, CornerRadius::same(8), fill, stroke, egui::StrokeKind::Inside);
-    p.line_segment([tail[0] + vec2(1.5, -1.0), tail[1] + vec2(-1.5, -1.0)], Stroke::new(2.0, fill));
+    p.rect(
+        r,
+        CornerRadius::same(8),
+        fill,
+        stroke,
+        egui::StrokeKind::Inside,
+    );
+    p.line_segment(
+        [tail[0] + vec2(1.5, -1.0), tail[1] + vec2(-1.5, -1.0)],
+        Stroke::new(2.0, fill),
+    );
 }
 
 impl eframe::App for App {
@@ -816,18 +988,26 @@ impl eframe::App for App {
         self.last_frame = Some(std::time::Instant::now());
         let frame_start = std::time::Instant::now();
         let t = ctx.input(|i| i.time);
-        let dt = if self.last_t == 0.0 { 1.0 / 30.0 } else { (t - self.last_t) as f32 };
+        let dt = if self.last_t == 0.0 {
+            1.0 / 30.0
+        } else {
+            (t - self.last_t) as f32
+        };
         self.last_t = t;
         if let Some(m) = ctx.input(|i| i.viewport().monitor_size)
-            && m.x > 100.0 && m.y > 100.0 {
-                self.monitor = m; // G21: follow resolution changes
-            }
+            && m.x > 100.0
+            && m.y > 100.0
+        {
+            self.monitor = m; // G21: follow resolution changes
+        }
         let cfg = self.config.lock().unwrap().clone();
 
         let views = self.sync(&cfg);
         if self.bubble_frames.len() > views.len() {
-            self.bubble_frames.retain(|id, _| views.iter().any(|v| &v.id == id));
-            self.hovered.retain(|id, _| views.iter().any(|v| &v.id == id));
+            self.bubble_frames
+                .retain(|id, _| views.iter().any(|v| &v.id == id));
+            self.hovered
+                .retain(|id, _| views.iter().any(|v| &v.id == id));
         }
         self.simulate(&views, dt, &cfg);
         self.control_panel(ui);
@@ -837,17 +1017,33 @@ impl eframe::App for App {
                 self.pet_window(&ctx, idx, v, t);
             }
         }
+        #[cfg(windows)]
+        if t - self.last_level > 5.0 || self.pets.len() != self.chrome_pets {
+            self.chrome_pets = self.pets.len();
+            crate::win_chrome::strip_pet_chrome();
+        }
         if t - self.last_level > 5.0 {
             self.last_level = t;
         }
         self.details_window(&ctx);
 
         if std::env::var_os("SCREEN_AGENTS_PROFILE").is_some() {
-            eprintln!("frame {:.1} ms, dt {:.1} ms, pets {}", frame_start.elapsed().as_secs_f64() * 1e3, dt * 1e3, self.pets.len());
+            eprintln!(
+                "frame {:.1} ms, dt {:.1} ms, pets {}",
+                frame_start.elapsed().as_secs_f64() * 1e3,
+                dt * 1e3,
+                self.pets.len()
+            );
         }
         // G22: 30 fps while animating; 8 fps when everyone is calm.
         let calm = self.pets.iter().all(|p| p.is_calm());
-        let fps = if self.pets.is_empty() { 2.0 } else if calm { 8.0 } else { 30.0 };
+        let fps = if self.pets.is_empty() {
+            2.0
+        } else if calm {
+            8.0
+        } else {
+            30.0
+        };
         ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / fps));
     }
 }

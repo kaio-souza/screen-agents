@@ -77,8 +77,18 @@ Pick **one** of the two options.
    On Windows, extract the `.zip` into e.g. `C:\Users\<you>\AppData\Local\screen-agents\`
    and double-click `screen-agents.exe`.
 
-   > macOS may say the app is from an unidentified developer. Right-click the
-   > file → **Open** → **Open** (only needed the first time).
+   **Security warnings.** The binaries are not code-signed yet, so the first
+   run may be blocked even though nothing is wrong:
+
+   - **Windows SmartScreen** ("Windows protected your PC"): click **More info →
+     Run anyway**. If **Defender** quarantines the file (a false positive common
+     to new unsigned programs), restore it under **Windows Security → Virus &
+     threat protection → Protection history**.
+   - **macOS Gatekeeper** ("unidentified developer" / "cannot be opened"):
+     right-click the file → **Open** → **Open**, or remove the quarantine flag
+     once: `xattr -d com.apple.quarantine ~/.local/share/screen-agents/screen-agents`.
+
+   Prefer not to trust a binary? Build it yourself (Option B).
 
 ### Option B — build from source
 
@@ -362,6 +372,10 @@ screen-agents uninstall-hooks   remove the hooks
 ```
 
 ---
+
+## License
+
+[MIT](LICENSE).
 
 ## Disclaimer
 

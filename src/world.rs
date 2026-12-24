@@ -120,6 +120,11 @@ pub struct Session {
     pub hidden: bool,
     pub native_busy: bool,
     pub native_started: bool,
+    /// G4: the transcript, and how far we had read when the last hook arrived.
+    /// Esc has no working hook, so we look for the interrupt marker it appends.
+    pub transcript: Option<std::path::PathBuf>,
+    pub transcript_mark: u64,
+    pub transcript_checked: Instant,
 }
 
 const LOG_MAX: usize = 200;
@@ -144,7 +149,13 @@ pub fn project_name(cwd: &str) -> String {
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| if cwd.is_empty() { "?".into() } else { cwd.into() })
+        .unwrap_or_else(|| {
+            if cwd.is_empty() {
+                "?".into()
+            } else {
+                cwd.into()
+            }
+        })
 }
 
 impl Session {
@@ -167,6 +178,9 @@ impl Session {
             hidden: false,
             native_busy: false,
             native_started: false,
+            transcript: None,
+            transcript_mark: 0,
+            transcript_checked: now,
         }
     }
 
@@ -183,7 +197,11 @@ impl Session {
     }
 
     pub fn log(&mut self, kind: LogKind, text: impl AsRef<str>) {
-        self.log.push_back(LogLine { at: Instant::now(), kind, text: truncate(text.as_ref(), 4000) });
+        self.log.push_back(LogLine {
+            at: Instant::now(),
+            kind,
+            text: truncate(text.as_ref(), 4000),
+        });
         while self.log.len() > LOG_MAX {
             self.log.pop_front();
         }
@@ -193,7 +211,9 @@ impl Session {
         match &self.origin {
             Origin::Native if self.native_busy => Err("the agent is still answering"),
             Origin::Native | Origin::Tmux(_) => Ok(()),
-            Origin::Terminal => Err("plain terminal session: run Claude inside tmux, or use 'Continue as native'"),
+            Origin::Terminal => {
+                Err("plain terminal session: run Claude inside tmux, or use 'Continue as native'")
+            }
         }
     }
 
@@ -201,14 +221,78 @@ impl Session {
     pub fn tick(&mut self) {
         let age = self.state_since.elapsed();
         match self.state {
-            AgentState::Error if age > Duration::from_secs(4) => self.set_state(AgentState::Thinking),
+            AgentState::Error if age > Duration::from_secs(4) => {
+                self.set_state(AgentState::Thinking)
+            }
             AgentState::Done if age > Duration::from_secs(4) => self.set_state(AgentState::Idle),
             AgentState::Waiting if self.pending.is_empty() && age > Duration::from_secs(300) => {
                 self.set_state(AgentState::Idle)
             }
             _ => {}
         }
+        self.check_interrupt();
     }
+
+    pub fn interrupted(&mut self) {
+        self.log(LogKind::Info, "interrupted");
+        self.set_state(AgentState::Idle);
+        self.say(t("stopped"));
+    }
+
+    /// Remembers the transcript end, so only lines written after this event count.
+    fn mark_transcript(&mut self, path: &str) {
+        if !path.is_empty() {
+            self.transcript = Some(path.into());
+        }
+        if let Some(p) = &self.transcript {
+            self.transcript_mark = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        }
+    }
+
+    /// G4: a busy pet that went quiet may have been stopped with Esc. Reads only
+    /// what was appended since the last hook, at most once a second.
+    fn check_interrupt(&mut self) {
+        // Esc also dismisses the terminal's own permission prompt (Waiting, no buttons).
+        let busy = match self.state {
+            AgentState::Idle | AgentState::Done | AgentState::Leaving => false,
+            AgentState::Waiting => self.pending.is_empty(),
+            _ => true,
+        };
+        if !busy
+            || self.last_event.elapsed() < Duration::from_secs(1)
+            || self.transcript_checked.elapsed() < Duration::from_secs(1)
+        {
+            return;
+        }
+        self.transcript_checked = Instant::now();
+        let Some(p) = &self.transcript else { return };
+        if let Some((text, end)) = read_tail(p, self.transcript_mark) {
+            self.transcript_mark = end;
+            if text.contains("[Request interrupted by user") {
+                self.interrupted();
+            }
+        }
+    }
+}
+
+/// Complete lines appended after `from` (capped at 256 KB), and the offset after them.
+fn read_tail(p: &std::path::Path, from: u64) -> Option<(String, u64)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(p).ok()?;
+    let len = f.metadata().ok()?.len();
+    if len <= from {
+        return None;
+    }
+    let start = from.max(len.saturating_sub(256 * 1024));
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = Vec::new();
+    f.take(len - start).read_to_end(&mut buf).ok()?;
+    let cut = buf.iter().rposition(|&b| b == b'\n')? + 1;
+    buf.truncate(cut);
+    Some((
+        String::from_utf8_lossy(&buf).into_owned(),
+        start + cut as u64,
+    ))
 }
 
 /// Short summary of a tool call for the bubble.
@@ -219,7 +303,11 @@ pub fn tool_summary(tool: &str, input: &Value) -> String {
         "Bash" => format!("$ {}", one_line(s("command"), 80)),
         "Read" | "NotebookRead" => format!("> reading {}", file("file_path")),
         "Edit" | "MultiEdit" | "NotebookEdit" => {
-            let f = if s("file_path").is_empty() { file("notebook_path") } else { file("file_path") };
+            let f = if s("file_path").is_empty() {
+                file("notebook_path")
+            } else {
+                file("file_path")
+            };
             format!("* editing {f}")
         }
         "Write" => format!("* writing {}", file("file_path")),
@@ -228,7 +316,9 @@ pub fn tool_summary(tool: &str, input: &Value) -> String {
         "WebFetch" => format!("> web {}", one_line(s("url"), 50)),
         "WebSearch" => format!("> searching the web \"{}\"", one_line(s("query"), 40)),
         "Task" | "Agent" => format!("delegating: {}", one_line(s("description"), 50)),
-        t if t.starts_with("mcp__") => format!("{} ...", t.trim_start_matches("mcp__").replace("__", ":")),
+        t if t.starts_with("mcp__") => {
+            format!("{} ...", t.trim_start_matches("mcp__").replace("__", ":"))
+        }
         t => format!("{t} ..."),
     }
 }
@@ -236,7 +326,9 @@ pub fn tool_summary(tool: &str, input: &Value) -> String {
 pub fn tool_state(tool: &str) -> AgentState {
     match tool {
         "Bash" | "BashOutput" | "KillShell" => AgentState::Bash,
-        "Read" | "Glob" | "Grep" | "LS" | "NotebookRead" | "WebFetch" | "WebSearch" => AgentState::Reading,
+        "Read" | "Glob" | "Grep" | "LS" | "NotebookRead" | "WebFetch" | "WebSearch" => {
+            AgentState::Reading
+        }
         "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => AgentState::Editing,
         "Task" | "Agent" => AgentState::Delegating,
         _ => AgentState::Working,
@@ -306,7 +398,12 @@ impl World {
 
     /// Applies a hook event. Returns a `PermissionWait` when the caller must hold
     /// the HTTP response while waiting for the user's decision.
-    pub fn apply_hook(&mut self, v: &Value, tmux_pane: Option<String>, ask_user: bool) -> Option<PermissionWait> {
+    pub fn apply_hook(
+        &mut self,
+        v: &Value,
+        tmux_pane: Option<String>,
+        ask_user: bool,
+    ) -> Option<PermissionWait> {
         self.events_received += 1;
         let gs = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let event = gs("hook_event_name");
@@ -322,14 +419,23 @@ impl World {
 
         let s = self.ensure(&sid, &cwd, origin);
         s.last_event = Instant::now();
+        s.mark_transcript(&gs("transcript_path"));
         let model = gs("model");
         if !model.is_empty() {
             s.model = model;
         }
 
         // G2: subagent events update the mini-pet, not the parent.
-        if !agent_id.is_empty() && event != "SubagentStart" && event != "SubagentStop" && event != "PermissionRequest" {
-            let summary = if tool.is_empty() { event.clone() } else { tool_summary(&tool, &input) };
+        if !agent_id.is_empty()
+            && event != "SubagentStart"
+            && event != "SubagentStop"
+            && event != "PermissionRequest"
+        {
+            let summary = if tool.is_empty() {
+                event.clone()
+            } else {
+                tool_summary(&tool, &input)
+            };
             if let Some(sa) = s.subagents.iter_mut().find(|a| a.id == agent_id) {
                 sa.activity = summary;
                 sa.state = match event.as_str() {
@@ -383,11 +489,7 @@ impl World {
                 s.set_state(AgentState::Error);
                 s.say(t("oops"));
             }
-            "Interrupt" => {
-                s.log(LogKind::Info, "interrupted");
-                s.set_state(AgentState::Idle);
-                s.say(t("stopped"));
-            }
+            "Interrupt" => s.interrupted(),
             "Notification" => {
                 let nt = gs("notification_type");
                 let msg = gs("message");
@@ -408,7 +510,12 @@ impl World {
             "SubagentStart" => {
                 let at = gs("agent_type");
                 if !s.subagents.iter().any(|a| a.id == agent_id) {
-                    s.subagents.push(SubAgent { id: agent_id, agent_type: at.clone(), activity: String::new(), state: AgentState::Thinking });
+                    s.subagents.push(SubAgent {
+                        id: agent_id,
+                        agent_type: at.clone(),
+                        activity: String::new(),
+                        state: AgentState::Thinking,
+                    });
                 }
                 s.log(LogKind::Info, format!("subagent started: {at}"));
                 s.set_state(AgentState::Delegating);
@@ -439,8 +546,14 @@ impl World {
                 let mut summary = tool_summary(&tool, &input);
                 // Request from a subagent: say which one.
                 if !agent_id.is_empty() {
-                    let who = s.subagents.iter().find(|a| a.id == agent_id).map(|a| a.agent_type.clone());
-                    let who = who.filter(|t| !t.is_empty()).unwrap_or_else(|| "subagent".into());
+                    let who = s
+                        .subagents
+                        .iter()
+                        .find(|a| a.id == agent_id)
+                        .map(|a| a.agent_type.clone());
+                    let who = who
+                        .filter(|t| !t.is_empty())
+                        .unwrap_or_else(|| "subagent".into());
                     summary = format!("[{who}] {summary}");
                 }
                 let detail = serde_json::to_string_pretty(&input).unwrap_or_default();
@@ -461,7 +574,11 @@ impl World {
                     detail: truncate(&detail, 4000),
                     tx,
                 });
-                return Some(PermissionWait { session_id: sid, perm_id: id, rx });
+                return Some(PermissionWait {
+                    session_id: sid,
+                    perm_id: id,
+                    rx,
+                });
             }
             _ => {} // G6: unknown events are ignored
         }
@@ -474,7 +591,13 @@ impl World {
         let id = self.next_perm_id;
         let (tx, _rx) = mpsc::channel();
         if let Some(s) = self.get_mut(sid) {
-            s.pending.push_back(PendingPermission { id, tool: tool.into(), summary: summary.into(), detail: summary.into(), tx });
+            s.pending.push_back(PendingPermission {
+                id,
+                tool: tool.into(),
+                summary: summary.into(),
+                detail: summary.into(),
+                tx,
+            });
             s.set_state(AgentState::Waiting);
             s.say(format!("{} {summary}", t("may_i")));
         }
@@ -489,18 +612,46 @@ mod tests {
     fn subagent_has_own_state_and_permission_names_it() {
         let mut w = World::default();
         w.apply_hook(&ev("SessionStart", json!({})), None, true);
-        w.apply_hook(&ev("SubagentStart", json!({"agent_id":"a1","agent_type":"Explore"})), None, true);
-        w.apply_hook(&ev("PreToolUse", json!({"agent_id":"a1","tool_name":"Edit","tool_input":{"file_path":"/x/y.rs"}})), None, true);
+        w.apply_hook(
+            &ev(
+                "SubagentStart",
+                json!({"agent_id":"a1","agent_type":"Explore"}),
+            ),
+            None,
+            true,
+        );
+        w.apply_hook(
+            &ev(
+                "PreToolUse",
+                json!({"agent_id":"a1","tool_name":"Edit","tool_input":{"file_path":"/x/y.rs"}}),
+            ),
+            None,
+            true,
+        );
         assert_eq!(w.get("s1").unwrap().subagents[0].state, AgentState::Editing);
-        w.apply_hook(&ev("PostToolUse", json!({"agent_id":"a1","tool_name":"Edit"})), None, true);
-        assert_eq!(w.get("s1").unwrap().subagents[0].state, AgentState::Thinking);
+        w.apply_hook(
+            &ev("PostToolUse", json!({"agent_id":"a1","tool_name":"Edit"})),
+            None,
+            true,
+        );
+        assert_eq!(
+            w.get("s1").unwrap().subagents[0].state,
+            AgentState::Thinking
+        );
         let wait = w.apply_hook(
-            &ev("PermissionRequest", json!({"agent_id":"a1","tool_name":"Bash","tool_input":{"command":"ls"}})),
+            &ev(
+                "PermissionRequest",
+                json!({"agent_id":"a1","tool_name":"Bash","tool_input":{"command":"ls"}}),
+            ),
             None,
             true,
         );
         assert!(wait.is_some());
-        assert!(w.get("s1").unwrap().pending[0].summary.starts_with("[Explore] "));
+        assert!(
+            w.get("s1").unwrap().pending[0]
+                .summary
+                .starts_with("[Explore] ")
+        );
     }
 
     use serde_json::json;
@@ -514,15 +665,61 @@ mod tests {
     }
 
     #[test]
+    fn esc_in_transcript_idles_a_busy_pet() {
+        let dir = std::env::temp_dir().join(format!("sa-g4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tp = dir.join("t.jsonl");
+        std::fs::write(
+            &tp,
+            "{\"type\":\"user\",\"text\":\"[Request interrupted by user] old\"}\n",
+        )
+        .unwrap();
+        let mut w = World::default();
+        let path = tp.to_str().unwrap();
+        w.apply_hook(&ev("PreToolUse", json!({"tool_name":"Bash","tool_input":{"command":"sleep 9"},"transcript_path":path})), None, true);
+        let back = Instant::now() - Duration::from_secs(2);
+        let s = w.get_mut("s1").unwrap();
+        (s.last_event, s.transcript_checked) = (back, back);
+        s.tick();
+        assert_eq!(
+            s.state,
+            AgentState::Bash,
+            "markers written before the last hook are ignored"
+        );
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().append(true).open(&tp).unwrap();
+        writeln!(
+            f,
+            "{{\"type\":\"user\",\"text\":\"[Request interrupted by user for tool use]\"}}"
+        )
+        .unwrap();
+        s.transcript_checked = back;
+        s.tick();
+        assert_eq!(s.state, AgentState::Idle);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn lifecycle() {
         let mut w = World::default();
         w.apply_hook(&ev("SessionStart", json!({"source":"startup"})), None, true);
         assert_eq!(w.get("s1").unwrap().project, "proj");
-        w.apply_hook(&ev("PreToolUse", json!({"tool_name":"Bash","tool_input":{"command":"ls -la"}})), None, true);
+        w.apply_hook(
+            &ev(
+                "PreToolUse",
+                json!({"tool_name":"Bash","tool_input":{"command":"ls -la"}}),
+            ),
+            None,
+            true,
+        );
         let s = w.get("s1").unwrap();
         assert_eq!(s.state, AgentState::Bash);
         assert_eq!(s.activity, "$ ls -la");
-        w.apply_hook(&ev("Stop", json!({"last_assistant_message":"feito"})), None, true);
+        w.apply_hook(
+            &ev("Stop", json!({"last_assistant_message":"feito"})),
+            None,
+            true,
+        );
         assert_eq!(w.get("s1").unwrap().state, AgentState::Done);
         w.apply_hook(&ev("SessionEnd", json!({"reason":"other"})), None, true);
         assert_eq!(w.get("s1").unwrap().state, AgentState::Leaving);
@@ -532,7 +729,14 @@ mod tests {
     fn permission_roundtrip() {
         let mut w = World::default();
         let wait = w
-            .apply_hook(&ev("PermissionRequest", json!({"tool_name":"Bash","tool_input":{"command":"rm x"}})), None, true)
+            .apply_hook(
+                &ev(
+                    "PermissionRequest",
+                    json!({"tool_name":"Bash","tool_input":{"command":"rm x"}}),
+                ),
+                None,
+                true,
+            )
             .unwrap();
         assert_eq!(w.get("s1").unwrap().pending.len(), 1);
         w.get("s1").unwrap().pending[0].answer(Decision::Allow);
@@ -540,14 +744,35 @@ mod tests {
         w.remove_pending("s1", wait.perm_id);
         assert!(w.get("s1").unwrap().pending.is_empty());
         // Off → does not hold the response.
-        assert!(w.apply_hook(&ev("PermissionRequest", json!({"tool_name":"Bash"})), None, false).is_none());
+        assert!(
+            w.apply_hook(
+                &ev("PermissionRequest", json!({"tool_name":"Bash"})),
+                None,
+                false
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn subagent_events_do_not_hijack_parent() {
         let mut w = World::default();
-        w.apply_hook(&ev("SubagentStart", json!({"agent_id":"a1","agent_type":"Explore"})), None, true);
-        w.apply_hook(&ev("PreToolUse", json!({"agent_id":"a1","tool_name":"Grep","tool_input":{"pattern":"foo"}})), None, true);
+        w.apply_hook(
+            &ev(
+                "SubagentStart",
+                json!({"agent_id":"a1","agent_type":"Explore"}),
+            ),
+            None,
+            true,
+        );
+        w.apply_hook(
+            &ev(
+                "PreToolUse",
+                json!({"agent_id":"a1","tool_name":"Grep","tool_input":{"pattern":"foo"}}),
+            ),
+            None,
+            true,
+        );
         let s = w.get("s1").unwrap();
         assert_eq!(s.state, AgentState::Delegating);
         assert_eq!(s.subagents[0].activity, "> searching \"foo\"");
@@ -567,7 +792,11 @@ mod tests {
     fn tmux_origin_promotion() {
         let mut w = World::default();
         w.apply_hook(&ev("SessionStart", json!({})), None, true);
-        w.apply_hook(&ev("PreToolUse", json!({"tool_name":"Read"})), Some("%3".into()), true);
+        w.apply_hook(
+            &ev("PreToolUse", json!({"tool_name":"Read"})),
+            Some("%3".into()),
+            true,
+        );
         assert_eq!(w.get("s1").unwrap().origin, Origin::Tmux("%3".into()));
     }
 }

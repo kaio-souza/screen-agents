@@ -12,7 +12,7 @@ items are known constraints.
 | G1 | Several pending permissions at once (agent + parallel subagents) — the design assumed one | **[resolved]** A per-session queue; the bubble shows the first one and "+N" |
 | G2 | Subagent events (`agent_id` present) would change the parent's state | **[resolved]** With `agent_id`, the event updates the mini-pet (activity and its own state); the parent stays `Delegating` |
 | G3 | A session dies without `SessionEnd` (crash, closed terminal, kill) → eternal pet | **[resolved]** No events for 30 min ⇒ sleeps; for 3 h ⇒ removed (except `Waiting`) |
-| G4 | The user presses Esc (interrupt) — no event planned | **[partial]** An `Interrupt` ⇒ `Idle` handler exists, but the event is not installed (G32). In practice the next `UserPromptSubmit`/`Notification(idle_prompt)` fixes the state |
+| G4 | The user presses Esc (interrupt) — no event planned | **[resolved]** No working hook (G32), so after 1 s without events a busy pet reads what was appended to its transcript since the last hook; a `[Request interrupted by user` line ⇒ `Idle` |
 | G5 | `PermissionDenied` and `Notification(permission_prompt)` after answering `{}` | **[resolved]** `PermissionDenied` goes to the log plus a short `Error`; `permission_prompt` becomes `Waiting` without buttons ("answer in the terminal") |
 | G6 | Unknown event types / missing fields | **[resolved]** Tolerant parsing (`serde_json::Value`), event ignored without error, 200 OK |
 | G7 | Installed hooks don't apply to already-open sessions | **[limitation]** Documented: restart the sessions (or review them in `/hooks`) |

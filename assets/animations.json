@@ -4,43 +4,61 @@
   "tint": false,
   "animations": {
     "celebrate": {
-      "row": 20,
+      "row": 28,
       "frames": 6,
       "fps": 10.0,
       "loop": false
     },
     "celebrate@2": {
-      "row": 21,
+      "row": 29,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": false
+    },
+    "celebrate@3": {
+      "row": 30,
       "frames": 6,
       "fps": 10.0,
       "loop": false
     },
     "dragged": {
-      "row": 7,
+      "row": 10,
       "frames": 4,
       "fps": 10.0,
       "loop": true
     },
     "edit": {
-      "row": 16,
+      "row": 22,
       "frames": 4,
       "fps": 8.0,
       "loop": true
     },
     "edit@2": {
-      "row": 17,
+      "row": 23,
       "frames": 4,
       "fps": 8.0,
       "loop": true
     },
+    "edit@3": {
+      "row": 24,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": true
+    },
     "error": {
-      "row": 22,
+      "row": 31,
       "frames": 4,
       "fps": 6.0,
       "loop": true
     },
+    "error@2": {
+      "row": 32,
+      "frames": 4,
+      "fps": 5.0,
+      "loop": true
+    },
     "fall": {
-      "row": 6,
+      "row": 9,
       "frames": 2,
       "fps": 8.0,
       "loop": true
@@ -57,92 +75,134 @@
       "fps": 5.0,
       "loop": true
     },
+    "idle@3": {
+      "row": 2,
+      "frames": 6,
+      "fps": 4.0,
+      "loop": true
+    },
+    "idle@4": {
+      "row": 3,
+      "frames": 8,
+      "fps": 6.0,
+      "loop": true
+    },
     "jump": {
-      "row": 19,
+      "row": 27,
       "frames": 4,
       "fps": 8.0,
       "loop": true
     },
     "look": {
-      "row": 23,
+      "row": 33,
       "frames": 4,
       "fps": 3.0,
       "loop": false
     },
     "read": {
-      "row": 14,
+      "row": 19,
       "frames": 4,
       "fps": 4.0,
       "loop": true
     },
     "read@2": {
-      "row": 15,
+      "row": 20,
       "frames": 4,
       "fps": 4.0,
       "loop": true
     },
+    "read@3": {
+      "row": 21,
+      "frames": 6,
+      "fps": 3.0,
+      "loop": true
+    },
     "sit": {
-      "row": 3,
+      "row": 5,
       "frames": 2,
       "fps": 2.0,
       "loop": true
     },
     "sleep": {
-      "row": 4,
+      "row": 6,
       "frames": 4,
       "fps": 2.0,
       "loop": true
     },
     "sleep@2": {
-      "row": 5,
+      "row": 7,
       "frames": 4,
       "fps": 2.0,
       "loop": true
     },
-    "think": {
+    "sleep@3": {
       "row": 8,
+      "frames": 6,
+      "fps": 2.0,
+      "loop": true
+    },
+    "think": {
+      "row": 11,
       "frames": 4,
       "fps": 4.0,
       "loop": true
     },
     "think@2": {
-      "row": 9,
+      "row": 12,
       "frames": 8,
       "fps": 5.0,
       "loop": true
     },
+    "think@3": {
+      "row": 13,
+      "frames": 6,
+      "fps": 4.0,
+      "loop": true
+    },
     "typing": {
-      "row": 10,
+      "row": 14,
       "frames": 4,
       "fps": 12.0,
       "loop": true
     },
     "typing@2": {
-      "row": 11,
+      "row": 15,
       "frames": 6,
       "fps": 8.0,
       "loop": true
     },
     "typing@3": {
-      "row": 12,
+      "row": 16,
       "frames": 4,
       "fps": 8.0,
       "loop": true
     },
     "typing@4": {
-      "row": 13,
+      "row": 17,
       "frames": 6,
       "fps": 8.0,
       "loop": true
     },
+    "typing@5": {
+      "row": 18,
+      "frames": 4,
+      "fps": 14.0,
+      "loop": true
+    },
     "walk": {
-      "row": 2,
+      "row": 4,
       "frames": 6,
       "fps": 10.0,
       "loop": true
     },
     "wave": {
-      "row": 18,
+      "row": 25,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true
+    },
+    "wave@2": {
+      "row": 26,
       "frames": 4,
       "fps": 8.0,
       "loop": true
