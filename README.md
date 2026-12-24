@@ -385,9 +385,10 @@ cargo run --release -- --demo       # fake pets in every state
 curl localhost:47777/health         # app state as JSON
 ```
 
-CI (`.github/workflows/ci.yml`) builds, tests and lints on Linux, macOS and
-Windows. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
-the binaries and attaches them to a GitHub Release.
+CI (`.github/workflows/ci.yml`) builds, tests and lints on Linux and Windows on
+every push; run it by hand (Actions → CI → Run workflow) to include macOS.
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the
+binaries and installers and attaches them to a GitHub Release.
 
 Executable commands:
 
