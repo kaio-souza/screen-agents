@@ -44,6 +44,8 @@ pub fn scan(world: &mut World, max_age: Duration) -> usize {
             }
             let cwd = read_cwd(&p).unwrap_or_default();
             let s = world.ensure(&sid, &cwd, Origin::Terminal);
+            s.transcript_mark = f.metadata().map(|m| m.len()).unwrap_or(0);
+            s.transcript = Some(p.clone());
             s.log(
                 LogKind::Info,
                 "found via transcript (real state shows up on the next event)",

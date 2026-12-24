@@ -14,6 +14,7 @@ mod native;
 mod pet;
 mod server;
 mod sprites;
+mod transcripts;
 #[cfg(windows)]
 mod win_chrome;
 mod world;

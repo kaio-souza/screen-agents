@@ -213,9 +213,12 @@ impl Pet {
         sleep_enabled: bool,
         celebrate_dur: f32,
     ) {
+        // Timers use real time (frames can be up to 0.5 s apart when nothing
+        // moves); physics uses a clamped step so a stall doesn't teleport.
+        let real = dt;
         let dt = dt.min(0.05);
-        self.anim_t += dt;
-        self.greet_cooldown -= dt;
+        self.anim_t += real;
+        self.greet_cooldown -= real;
 
         // Immediate reaction to state changes.
         if self.last_state != Some(state) {
@@ -228,7 +231,7 @@ impl Pet {
             }
         }
         if state == AgentState::Idle {
-            self.idle_for += dt;
+            self.idle_for += real;
         }
 
         if self.dragging {
@@ -318,7 +321,7 @@ impl Pet {
                 );
             }
         }
-        self.intent_left -= dt;
+        self.intent_left -= real;
         if self.intent_left <= 0.0 && !self.pinned {
             self.brain(state, bounds, sleep_enabled);
         }
@@ -404,9 +407,15 @@ impl Pet {
         self.greet_cooldown = 20.0;
     }
 
-    /// "Fast" animation (needs 30 fps), or can it be drawn slowly (G22)?
-    pub fn is_calm(&self) -> bool {
-        self.on_ground && !self.dragging && matches!(self.intent, Intent::Sleep | Intent::Sit)
+    /// Moving on screen (needs smooth frames), as opposed to animating in place.
+    pub fn is_moving(&self) -> bool {
+        !self.on_ground
+            || self.dragging
+            || self.vel.x.abs() > 1.0
+            || matches!(
+                self.intent,
+                Intent::Wander { .. } | Intent::Pace { .. } | Intent::Exit { .. } | Intent::Jump
+            )
     }
 }
 

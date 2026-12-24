@@ -129,6 +129,7 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         let repaint: Repaint = Arc::new(move || ctx.request_repaint());
         crate::server::spawn(world.clone(), config.clone(), repaint.clone());
+        crate::transcripts::spawn(world.clone(), repaint.clone());
         {
             let mut w = world.lock().unwrap();
             let n = crate::discovery::scan(&mut w, std::time::Duration::from_secs(600));
@@ -927,6 +928,36 @@ impl App {
     }
 }
 
+impl App {
+    /// Seconds until the next visible change: 1/30 s while anything moves,
+    /// otherwise the nearest animation frame boundary (at most 0.5 s, so
+    /// timers in the pet's brain still fire on time).
+    fn next_redraw(&self, views: &[View]) -> f32 {
+        const FAST: f32 = 1.0 / 30.0;
+        let mut wait: f32 = 0.5;
+        for p in &self.pets {
+            if p.is_moving() {
+                return FAST;
+            }
+            let mut frame_wait = |name: &str, t: f32| {
+                let a = self.sheet.anim(name);
+                let fps = a.fps.max(0.1);
+                let i = (t * fps).floor();
+                if a.looping || (i as u32) + 1 < a.frames {
+                    wait = wait.min(((i + 1.0) / fps - t).max(0.0));
+                }
+            };
+            frame_wait(self.sheet.resolve(p.anim, p.variant), p.anim_t);
+            if let Some(v) = views.iter().find(|v| v.id == p.session_id) {
+                for (i, st) in v.minis.iter().take(4).enumerate() {
+                    frame_wait(mini_anim(*st), p.anim_t + 0.3 * i as f32);
+                }
+            }
+        }
+        wait.max(FAST)
+    }
+}
+
 enum PetAction {
     Select,
     TogglePin,
@@ -1035,15 +1066,9 @@ impl eframe::App for App {
                 self.pets.len()
             );
         }
-        // G22: 30 fps while animating; 8 fps when everyone is calm.
-        let calm = self.pets.iter().all(|p| p.is_calm());
-        let fps = if self.pets.is_empty() {
-            2.0
-        } else if calm {
-            8.0
-        } else {
-            30.0
-        };
-        ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / fps));
+        // G22: redraw only when some sprite changes frame (or moves); input and
+        // hook events request their own repaints.
+        let wait = self.next_redraw(&views);
+        ctx.request_repaint_after(std::time::Duration::from_secs_f32(wait));
     }
 }

@@ -124,7 +124,20 @@ pub struct Session {
     /// Esc has no working hook, so we look for the interrupt marker it appends.
     pub transcript: Option<std::path::PathBuf>,
     pub transcript_mark: u64,
-    pub transcript_checked: Instant,
+    /// How far `transcripts.rs` has read the transcript (for tokens and Esc).
+    pub scan_pos: u64,
+    pub last_msg_id: String,
+    pub tokens: Tokens,
+    /// Since when the agent has been working on the current prompt.
+    pub busy_since: Option<Instant>,
+}
+
+/// Token usage summed from the transcript.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tokens {
+    /// Prompt tokens, including cache reads and writes.
+    pub input: u64,
+    pub output: u64,
 }
 
 const LOG_MAX: usize = 200;
@@ -180,7 +193,10 @@ impl Session {
             native_started: false,
             transcript: None,
             transcript_mark: 0,
-            transcript_checked: now,
+            scan_pos: 0,
+            last_msg_id: String::new(),
+            tokens: Tokens::default(),
+            busy_since: None,
         }
     }
 
@@ -188,6 +204,12 @@ impl Session {
         if self.state != s {
             self.state = s;
             self.state_since = Instant::now();
+            match s {
+                AgentState::Idle | AgentState::Done | AgentState::Leaving => self.busy_since = None,
+                _ => {
+                    self.busy_since.get_or_insert(self.state_since);
+                }
+            }
         }
     }
 
@@ -230,7 +252,6 @@ impl Session {
             }
             _ => {}
         }
-        self.check_interrupt();
     }
 
     pub fn interrupted(&mut self) {
@@ -249,50 +270,15 @@ impl Session {
         }
     }
 
-    /// G4: a busy pet that went quiet may have been stopped with Esc. Reads only
-    /// what was appended since the last hook, at most once a second.
-    fn check_interrupt(&mut self) {
-        // Esc also dismisses the terminal's own permission prompt (Waiting, no buttons).
-        let busy = match self.state {
+    /// Busy on a prompt: Esc can interrupt it (G4). A terminal permission prompt
+    /// (Waiting, no buttons of ours) counts, since Esc also dismisses it.
+    pub fn is_busy(&self) -> bool {
+        match self.state {
             AgentState::Idle | AgentState::Done | AgentState::Leaving => false,
             AgentState::Waiting => self.pending.is_empty(),
             _ => true,
-        };
-        if !busy
-            || self.last_event.elapsed() < Duration::from_secs(1)
-            || self.transcript_checked.elapsed() < Duration::from_secs(1)
-        {
-            return;
-        }
-        self.transcript_checked = Instant::now();
-        let Some(p) = &self.transcript else { return };
-        if let Some((text, end)) = read_tail(p, self.transcript_mark) {
-            self.transcript_mark = end;
-            if text.contains("[Request interrupted by user") {
-                self.interrupted();
-            }
         }
     }
-}
-
-/// Complete lines appended after `from` (capped at 256 KB), and the offset after them.
-fn read_tail(p: &std::path::Path, from: u64) -> Option<(String, u64)> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(p).ok()?;
-    let len = f.metadata().ok()?.len();
-    if len <= from {
-        return None;
-    }
-    let start = from.max(len.saturating_sub(256 * 1024));
-    f.seek(SeekFrom::Start(start)).ok()?;
-    let mut buf = Vec::new();
-    f.take(len - start).read_to_end(&mut buf).ok()?;
-    let cut = buf.iter().rposition(|&b| b == b'\n')? + 1;
-    buf.truncate(cut);
-    Some((
-        String::from_utf8_lossy(&buf).into_owned(),
-        start + cut as u64,
-    ))
 }
 
 /// Short summary of a tool call for the bubble.
@@ -662,41 +648,6 @@ mod tests {
             o.extend(e.clone());
         }
         v
-    }
-
-    #[test]
-    fn esc_in_transcript_idles_a_busy_pet() {
-        let dir = std::env::temp_dir().join(format!("sa-g4-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let tp = dir.join("t.jsonl");
-        std::fs::write(
-            &tp,
-            "{\"type\":\"user\",\"text\":\"[Request interrupted by user] old\"}\n",
-        )
-        .unwrap();
-        let mut w = World::default();
-        let path = tp.to_str().unwrap();
-        w.apply_hook(&ev("PreToolUse", json!({"tool_name":"Bash","tool_input":{"command":"sleep 9"},"transcript_path":path})), None, true);
-        let back = Instant::now() - Duration::from_secs(2);
-        let s = w.get_mut("s1").unwrap();
-        (s.last_event, s.transcript_checked) = (back, back);
-        s.tick();
-        assert_eq!(
-            s.state,
-            AgentState::Bash,
-            "markers written before the last hook are ignored"
-        );
-        use std::io::Write;
-        let mut f = std::fs::OpenOptions::new().append(true).open(&tp).unwrap();
-        writeln!(
-            f,
-            "{{\"type\":\"user\",\"text\":\"[Request interrupted by user for tool use]\"}}"
-        )
-        .unwrap();
-        s.transcript_checked = back;
-        s.tick();
-        assert_eq!(s.state, AgentState::Idle);
-        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
