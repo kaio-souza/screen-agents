@@ -6,7 +6,9 @@
 | Always-on-top | ✅ | ✅ | ✅ | via XWayland ✅* |
 | Positioning windows | ✅ | ✅ | ✅ | ❌ natively → XWayland |
 | Hidden from the taskbar | ✅ | ✅ (no Dock icon: `LSUIElement`, see below) | ✅ (`_NET_WM_STATE_SKIP_TASKBAR`) | via XWayland |
-| Drag via global pointer | local events | local events | ✅ X11 `QueryPointer` | ✅ (XWayland) |
+| Drag via global pointer | ✅ `GetCursorPos` | ✅ `CGEventGetLocation` | ✅ X11 `QueryPointer` | ✅ (XWayland) |
+| Tray icon | ✅ | ✅ menu bar | ✅ StatusNotifierItem | ✅ (GNOME: AppIndicator extension) |
+| Installer | per-user setup `.exe` | `.dmg` with `.app` | `.deb` | `.deb` |
 | Open at login | `Run` registry key | LaunchAgent | `~/.config/autostart` | `~/.config/autostart` |
 
 \* On GNOME/Mutter, always-on-top XWayland windows work; on some compositors a
@@ -29,8 +31,8 @@ Linux (GNOME Wayland). macOS and Windows reports are welcome.
 
 ## macOS
 
-- To run as an "agent" app with no Dock icon, package it as a `.app` with
-  `LSUIElement = true` in `Info.plist` (see `packaging/macos/Info.plist`).
+- The release `.dmg` holds a `.app` with `LSUIElement = true` (no Dock icon;
+  `packaging/macos/Info.plist`). It is not signed or notarized yet.
 - Showing above full-screen apps needs `NSWindowCollectionBehavior.canJoinAllSpaces`,
   which egui does not expose — a documented limitation (roadmap).
 - GUI apps do not inherit the terminal `PATH`; if `claude` is not found, set
@@ -39,6 +41,11 @@ Linux (GNOME Wayland). macOS and Windows reports are welcome.
 ## Windows
 
 - Release builds use `windows_subsystem = "windows"` so no console opens.
+- Windows 11 draws a border, rounded corners and a shadow on undecorated
+  windows; `win_chrome.rs` turns them off for pet windows through DWM.
+- The setup (Inno Setup, `packaging/windows/installer.iss`) installs per user in
+  `%LOCALAPPDATA%\Programs\screen-agents` and removes the hooks on uninstall.
+  Unsigned: SmartScreen warns on first run.
 - The hooks (`screen-agents.exe hook`) work the same and are installed in
   `%USERPROFILE%\.claude\settings.json`; autostart uses the `Run` registry key.
 - tmux does not exist → messages only for native agents (or WSL + tmux, out of scope).
@@ -55,5 +62,7 @@ cargo build --release
 # Linux/macOS: target/release/screen-agents ; Windows: target\release\screen-agents.exe
 ```
 
-Prebuilt binaries for Linux x86_64, macOS (Apple Silicon and Intel) and Windows
-x86_64 are attached to each GitHub Release (`.github/workflows/release.yml`).
+Each GitHub Release (`.github/workflows/release.yml`) has, for Linux x86_64,
+macOS (Apple Silicon and Intel) and Windows x86_64, a plain archive plus an
+installer (`.deb`, `.dmg`, setup `.exe`). If one platform's build fails (e.g. no
+macOS runner available), the release is still published with the others.

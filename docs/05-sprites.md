@@ -66,24 +66,32 @@ always works — including after `cargo install`.
 An entry called `name@N` is a **variant** of `name`. Whenever the pet switches
 animation it picks one of `name` and its variants at random, so it doesn't get
 repetitive. To add a hand-drawn variant, add a row to the PNG and an entry such
-as `"typing@5"` to the JSON — no recompiling.
+as `"typing@6"` to the JSON — no recompiling.
 
 | Animation | Used for | Built-in variants |
 |---|---|---|
-| `idle` | idle | blinking · `@2` drinking coffee |
+| `idle` | idle | blinking · `@2` drinking coffee · `@3` stretch and yawn · `@4` bubblegum |
 | `walk` | walking | — |
-| `sit` / `sleep` | resting / sleeping | `sleep@2` nightcap and pillow |
+| `sit` / `sleep` | resting / sleeping | `sleep@2` nightcap and pillow · `sleep@3` snot bubble |
 | `fall` / `dragged` | falling / being dragged | — |
-| `think` | thinking | `@2` wizard with a wand |
-| `typing` | Bash and other tools | laptop · `@2` laptop + coffee · `@3` headphones · `@4` `</>` rising from the screen |
-| `read` | Read/Grep/Web | magnifying glass · `@2` detective |
-| `edit` | Edit/Write | hammer · `@2` pencil on paper |
-| `wave` / `jump` | waving / calling for attention | — |
-| `celebrate` | done | confetti · `@2` party hat |
-| `error` / `look` | error / looking around | — |
+| `think` | thinking | `@2` wizard with a wand · `@3` light bulb |
+| `typing` | Bash and other tools | laptop · `@2` laptop + coffee · `@3` headphones · `@4` `</>` rising from the screen · `@5` typing fast, sweating |
+| `read` | Read/Grep/Web | magnifying glass · `@2` detective · `@3` book |
+| `edit` | Edit/Write | hammer · `@2` pencil on paper · `@3` paintbrush |
+| `wave` / `jump` | waving / calling for attention | `wave@2` both arms |
+| `celebrate` | done | confetti · `@2` party hat · `@3` trophy |
+| `error` / `look` | error / looking around | `error@2` rain cloud |
+| `wake` / `startle` | transitions: waking up, startled | — (always played as is) |
 
 A missing animation falls back to `idle` (with a warning in the log). You can
 change `frames`/`fps`/`row` freely and use bigger frames (e.g. 48×48).
+
+## Skins
+
+Several art sets can live side by side in `<config>/screen-agents/skins/<name>/`
+(each with its own `spritesheet.png` + `animations.json`). Pick one in the
+panel (**Settings → skin**); it loads without restarting. A broken skin falls
+back to the default art and logs why.
 
 ## Generating the built-in art
 
@@ -93,7 +101,8 @@ screen-agents gen-sprites my/folder
 ```
 
 This writes `spritesheet.png`, `spritesheet_guide.png` (grid and a colored band
-per row) and `animations.json`. The mascot is drawn in code (`src/sprites.rs`,
+per row) and `animations.json`; run from the repository it also refreshes the
+installer icons in `packaging/`. The mascot is drawn in code (`src/sprites.rs`,
 the `clawd` function plus accessories); you can also use the guide to **draw on
 top of it** in Aseprite/Piskel/LibreSprite.
 

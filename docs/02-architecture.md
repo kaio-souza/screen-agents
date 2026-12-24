@@ -7,7 +7,10 @@
   supported on Windows/macOS/X11; text and UI (bubbles, panel, chat) come for free.
 - **tiny_http**: local HTTP server that receives the hook events.
 - **image**: loading/generating the PNG spritesheet.
-- **x11rb** (Linux only): reads the global pointer position while dragging.
+- **x11rb** (Linux) / Win32 / Quartz: global pointer position while dragging.
+- **notify-rust**: desktop notifications. **tray-icon** (ksni backend on Linux,
+  no GTK): tray / menu bar icon. **global-hotkey**: the hide/show shortcut.
+- **ureq** + rustls (ring): the daily update check.
 
 ## Window model: one small window per pet
 
@@ -15,7 +18,7 @@ We evaluated two approaches:
 
 | | Screen-sized overlay | **One window per pet (chosen)** |
 |---|---|---|
-| Click-through | Needs per-pixel toggling and the global mouse position (not available in egui while passthrough is on) | Trivial: outside the window there is nothing |
+| Click-through | Needs per-region toggling that behaves differently on each OS/compositor | Trivial: outside the window there is nothing |
 | Cost | 1 window | 1 window per pet (up to ~10 is fine) |
 | Wayland | Cannot position | Cannot position → we use XWayland |
 
@@ -26,8 +29,10 @@ has been drawn. Resizing transparent windows on XWayland showed a black frame
 and the WM sometimes ignored the move (G39).
 
 Rendering: every window is drawn on the same thread, so **vsync is off** (with N
-windows it would be N waits of ~16 ms per frame) and a limiter keeps 30 fps (60
-while dragging, 8 when everything is calm) (G40).
+windows it would be N waits of ~16 ms per frame) (G40). The app redraws only when
+something changes: 30 fps while a pet moves (60 while dragging), otherwise at the
+next animation frame boundary (at most every 0.5 s). Pet timers use real time,
+so spaced-out frames don't slow animations (G22).
 
 Windows:
 
@@ -48,11 +53,13 @@ Windows:
 │  (PermissionRequest waits     pending permissions                      │
 │   for a decision on a channel)          │                              │
 │                                         ▼                              │
-│  native.rs (threads)        app.rs (UI thread, ~30 fps)                │
+│  transcripts.rs (thread) ──► tokens, Esc (G4)                          │
+│  native.rs (threads)        app.rs (UI thread, redraws on change)      │
 │  `claude -p` stream-json ──► pets: physics + brain + animation         │
 │                              windows: panel, pets, bubbles, details    │
 │                                         │                              │
-│  messaging.rs ◄─────────────────────────┘ send message                 │
+│  messaging.rs ◄─────────────────────────┤ send message                 │
+│  alerts / tray / hotkey / updates ◄─────┘                              │
 │  (claude --resume / tmux send-keys)                                    │
 └────────────────────────────────────────────────────────────────────────┘
           ▲  HTTP 127.0.0.1:47777
@@ -71,7 +78,13 @@ Windows:
 | `pet.rs` | Physics, body state machine, brain (weighted intents) |
 | `sprites.rs` | Loads the spritesheet + `animations.json`; procedural mascot generator; variants; shades |
 | `app.rs` | UI loop, windows, drawing, dragging, bubbles, panel, first-run setup |
-| `cursor.rs` | Global pointer position from X11 (Linux) |
+| `cursor.rs` | Global pointer position (X11, Win32, Quartz) |
+| `transcripts.rs` | Background reader of session transcripts: token usage, Esc interrupts (G4) |
+| `alerts.rs` | Desktop notifications and synthesized sounds |
+| `hotkey.rs` | Global hide/show shortcut |
+| `tray.rs` | Tray / menu bar icon and its menu |
+| `updates.rs` | Daily check for a newer GitHub release |
+| `win_chrome.rs` | Windows 11: strips the DWM border, rounded corners and shadow from pet windows |
 | `native.rs` | Native agents (`claude -p --output-format stream-json`) |
 | `messaging.rs` | Sending messages: native, tmux |
 | `hooks_install.rs` | Generates/merges the hook configuration in `settings.json` |
@@ -95,7 +108,8 @@ Windows:
 
 ## Concurrency
 
-- One shared `Mutex<World>`; short critical sections (no I/O inside the lock).
+- One shared `Mutex<World>`; short critical sections (no I/O inside the lock:
+  `transcripts.rs` copies what it needs, reads files unlocked, then applies).
 - Every HTTP request is handled on its own thread (the permission long-poll must
   not block other hooks).
 - The UI never waits on the network.

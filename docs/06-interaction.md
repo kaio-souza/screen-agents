@@ -8,12 +8,13 @@
 | Click (without dragging) | Opens/focuses the **Details** window for that session |
 | Drag | The pet follows the mouse (kicking its legs); releasing drops/throws it |
 | Right-click | Pins/unpins the pet in place (G35). Hiding: control panel |
+| Ctrl+Alt+H (global, configurable) | Hides/shows every pet |
 | Allow / Deny / Terminal in the bubble | Answers the pending permission |
 
 A click only counts as a click if the mouse moved < 4 px between press and
-release. On Linux, dragging reads the global mouse position straight from X11
-(`src/cursor.rs`), so moving over other windows neither "drops" the pet nor
-makes it jitter.
+release. Dragging reads the global mouse position from the OS (X11, Win32 or
+Quartz, `src/cursor.rs`), so moving over other windows neither "drops" the pet
+nor makes it jitter.
 
 ## When the bubble appears
 
@@ -21,7 +22,7 @@ The bubble only shows up when it is worth it, to save screen space:
 
 | Situation | Bubble |
 |---|---|
-| Mouse over the pet | project, state, current action and subagent |
+| Mouse over the pet | project, state, time on the current prompt, tokens, current action and subagent |
 | Permission request / waiting for you | stays until resolved |
 | Answer ready (`Stop`) or error | start of the answer for 8 s |
 | Working (reading, editing, commands) | does not appear |
@@ -32,7 +33,8 @@ A permission requested by a subagent names it: `may I? [Explore] $ ls`.
 
 ## Details window
 
-- Header: project, `cwd`, `session_id`, model, origin (terminal/tmux/native), state.
+- Header: project, `cwd`, `session_id`, origin (terminal/tmux/native), state,
+  time on the current prompt, tokens (in incl. cache / out, from the transcript), model.
 - **Pending permission** (if any): tool, full input, *Allow*, *Deny* and
   *Decide in the terminal* buttons.
 - **History**: last 200 lines (prompts, tools, answers, errors).
@@ -77,6 +79,21 @@ when it starts the process); with hooks the states are more detailed.
 - Server status (port, number of events received, hooks installed?).
 - Buttons: Install hooks / Remove hooks.
 - Session list (pet color, project, state) → click to open Details; hide/show.
+- A link when a newer version is out (checked once a day).
 - Settings: approve from the pet, permission timeout, scale, open at login,
-  floor margin, max pets, pets sleep when idle.
+  floor margin, max pets, pets sleep when idle, hide/show shortcut, skin,
+  update check, notifications (and after how long), sounds and volume.
 - New agent.
+
+## Tray / menu bar icon
+
+*Open panel*, *Hide / show pets* and *Quit*. On Linux it is a
+StatusNotifierItem (KDE, XFCE…; GNOME needs the AppIndicator extension).
+
+## Notifications and sounds
+
+- Notification when a permission has waited `notify_after_s` (20 s) without an
+  answer, and when a task of 60 s or more finishes.
+- Optional sounds, synthesized as small WAVs in the cache folder and played by
+  the system (`pw-play`/`paplay`/`aplay`, `afplay`, `PlaySound`): a chime on
+  finishing, a ping on a new permission.

@@ -14,7 +14,7 @@ The agent state decides *which intents are likely*. Physics and user interaction
 
 | `AgentState` | Source | Bubble | Duration |
 |---|---|---|---|
-| `Idle` | `SessionStart`, `Interrupt`, `Notification(idle_prompt)` | — | until the next event |
+| `Idle` | `SessionStart`, Esc (from the transcript, G4), `Notification(idle_prompt)` | — | until the next event |
 | `Thinking` | `UserPromptSubmit`, `PostToolUse` | — | until the next event |
 | `Bash` | `PreToolUse(Bash)` | on hover: `$ command` | until `PostToolUse` |
 | `Reading` | `PreToolUse(Read/Grep/...)` | on hover: `> file/pattern` | until `PostToolUse` |
@@ -41,7 +41,7 @@ weights that depend on the `AgentState`:
 
 | AgentState | Intents (weight) |
 |---|---|
-| Idle | wander 5, sit 3, look 2, idle 2 (after 120 s: sleep 10) |
+| Idle | wander 5, sit 3, look 2, idle 2 (after 120 s: sit 1.5 s, then sleep) |
 | Thinking | pace 6, think 4 |
 | Bash / Working | typing 10 |
 | Reading | read 7, slow wander 3 |
@@ -53,6 +53,9 @@ weights that depend on the `AgentState`:
 | Leaving | exit (walks to the nearest edge) |
 
 Priority: dragged > falling > reaction to an event (e.g. celebrating) > picked intent.
+
+Transitions: a pet sits down before dozing off, and when work arrives while it
+sleeps it plays `wake` (a stretch) before starting.
 
 ### Spreading out
 
@@ -67,25 +70,30 @@ bubbles overlap; with many pets the slices shrink and they simply keep apart.
 When two walking pets get within ~40 px of each other, both stop, face each
 other and wave for 1.5 s. 20 s cooldown per pet.
 
+A pet dropped from more than 150 px startles the pets next to it (they hop with
+`startle`). When a subagent finishes, its parent gives a quick wave.
+
 ## Animations
 
 | Animation | Frames | FPS | Loop | Used for | Variants |
 |---|---|---|---|---|---|
-| `idle` | 4 | 4 | yes | standing, blinking | `@2` drinking coffee |
+| `idle` | 4 | 4 | yes | standing, blinking | `@2` coffee, `@3` stretch and yawn, `@4` bubblegum |
 | `walk` | 6 | 10 | yes | walking / pacing / leaving | — |
 | `sit` | 2 | 2 | yes | sitting | — |
-| `sleep` | 4 | 2 | yes | sleeping (Zzz) | `@2` nightcap and pillow |
+| `sleep` | 4 | 2 | yes | sleeping (Zzz) | `@2` nightcap and pillow, `@3` snot bubble |
 | `fall` | 2 | 8 | yes | falling | — |
 | `dragged` | 4 | 10 | yes | being dragged | — |
-| `think` | 4 | 4 | yes | thinking ("…") | `@2` wizard hat and wand |
-| `typing` | 4 | 12 | yes | Bash / Working | `@2` laptop + coffee, `@3` headphones, `@4` `</>` rising |
-| `read` | 4 | 4 | yes | Reading | `@2` detective hat |
-| `edit` | 4 | 8 | yes | Editing | `@2` pencil on paper |
-| `wave` | 4 | 8 | yes | greeting / delegating | — |
+| `think` | 4 | 4 | yes | thinking ("…") | `@2` wizard hat and wand, `@3` light bulb |
+| `typing` | 4 | 12 | yes | Bash / Working | `@2` laptop + coffee, `@3` headphones, `@4` `</>` rising, `@5` typing fast, sweating |
+| `read` | 4 | 4 | yes | Reading | `@2` detective hat, `@3` book |
+| `edit` | 4 | 8 | yes | Editing | `@2` pencil on paper, `@3` paintbrush |
+| `wave` | 4 | 8 | yes | greeting / delegating | `@2` both arms |
 | `jump` | 4 | 8 | yes | Waiting (calling for attention) | — |
-| `celebrate` | 6 | 10 | no | Done | `@2` party hat |
-| `error` | 4 | 6 | yes | Error | — |
+| `celebrate` | 6 | 10 | no | Done | `@2` party hat, `@3` trophy |
+| `error` | 4 | 6 | yes | Error | `@2` rain cloud |
 | `look` | 4 | 3 | no | looking around | — |
+| `wake` | 6 | 8 | no | waking up (transition) | — |
+| `startle` | 3 | 10 | no | something landed nearby | — |
 
 Every time the pet switches animation it picks one of the variants at random
 (see [05-sprites](05-sprites.md)). Sprites face **right**; the app mirrors them
