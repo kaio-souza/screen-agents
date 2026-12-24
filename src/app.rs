@@ -65,6 +65,7 @@ pub struct App {
     hotkey_error: Option<String>,
     /// All pets hidden with the global shortcut.
     all_hidden: bool,
+    latest: crate::updates::Latest,
 }
 
 /// First run (or moved binary): installs/updates the hooks and autostart on
@@ -168,6 +169,10 @@ impl App {
             })
             .collect();
         let hotkey_repaint = repaint.clone();
+        let latest = crate::updates::Latest::default();
+        if config.lock().unwrap().check_updates {
+            crate::updates::spawn(latest.clone(), repaint.clone());
+        }
         let home = dirs::home_dir()
             .map(|h| h.display().to_string())
             .unwrap_or_default();
@@ -201,6 +206,7 @@ impl App {
             hotkey: crate::hotkey::Hotkey::new(hotkey_repaint),
             hotkey_error: None,
             all_hidden: false,
+            latest,
         }
     }
 
@@ -712,6 +718,12 @@ impl App {
             });
             ui.separator();
 
+            if let Some(tag) = self.latest.lock().unwrap().clone() {
+                ui.horizontal(|ui| {
+                    ui.colored_label(Color32::LIGHT_GREEN, format!("New version {tag} available"));
+                    ui.hyperlink_to("download", crate::updates::RELEASES);
+                });
+            }
             if self.all_hidden && ui.button("Show pets (hidden by the shortcut)").clicked() {
                 self.all_hidden = false;
             }
@@ -733,6 +745,7 @@ impl App {
                 if let Some(e) = &self.hotkey_error {
                     ui.colored_label(Color32::YELLOW, e);
                 }
+                ui.checkbox(&mut cfg.check_updates, "Check for new versions (daily)");
                 ui.checkbox(&mut cfg.notifications, "Desktop notifications");
                 ui.add_enabled(
                     cfg.notifications,

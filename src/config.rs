@@ -32,6 +32,8 @@ pub struct Config {
     pub volume: f32,
     /// Global shortcut that hides/shows all pets ("" = none).
     pub hotkey: String,
+    /// Look for a newer release on GitHub once a day.
+    pub check_updates: bool,
 }
 
 impl Default for Config {
@@ -50,6 +52,7 @@ impl Default for Config {
             sounds: false,
             volume: 0.5,
             hotkey: crate::hotkey::DEFAULT.into(),
+            check_updates: true,
         }
     }
 }
