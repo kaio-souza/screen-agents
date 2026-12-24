@@ -187,6 +187,9 @@ pub const ANIMS: &[(&str, u32, f32, bool)] = &[
     ("error", 4, 6.0, true),
     ("error@2", 4, 5.0, true),
     ("look", 4, 3.0, false),
+    // transitions (no variants: always this one)
+    ("wake", 6, 8.0, false),
+    ("startle", 3, 10.0, false),
 ];
 
 const FW: u32 = 32;
@@ -694,8 +697,8 @@ fn draw_frame(c: &mut Canvas, anim: &str, f: u32) {
                 0,
             );
         }
-        // stretch and yawn
-        "idle@3" => {
+        // stretch and yawn (also the wake-up transition)
+        "idle@3" | "wake" => {
             let up = (1..=3).contains(&f);
             clawd(
                 c,
@@ -857,6 +860,13 @@ fn draw_frame(c: &mut Canvas, anim: &str, f: u32) {
                 c.px(*x, y, SKY);
                 c.px(*x, y + 1, SKY);
             }
+        }
+        // something landed next to it
+        "startle" => {
+            let dy = [0, -3, -1][f as usize % 3];
+            clawd(c, dy, Eyes::Wide, Arms::Up, if dy < 0 { 3 } else { 0 });
+            c.glyph(24, 2, G_EXCL, YELLOW);
+            c.glyph(5, 4, G_EXCL, YELLOW);
         }
         _ => {
             clawd(c, 0, Eyes::Open, Arms::Side, 0);

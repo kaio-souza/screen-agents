@@ -61,6 +61,10 @@ pub struct Pet {
     pub home: Option<(f32, f32)>,
     /// Walked off screen while Leaving: can be removed.
     pub gone: bool,
+    /// Landed from a real fall this frame (neighbors get startled).
+    pub landed: bool,
+    /// Subagents seen last frame (one finishing = the parent catches it).
+    pub minis_seen: usize,
 }
 
 fn pick(items: &[(Intent, u32)]) -> &Intent {
@@ -101,6 +105,8 @@ impl Pet {
             greet_cooldown: 5.0,
             gone: false,
             home: None,
+            landed: false,
+            minis_seen: 0,
         }
     }
 
@@ -160,8 +166,13 @@ impl Pet {
             speed,
         };
         let (intent, secs) = match state {
+            // Sit down first, then doze off.
             AgentState::Idle if sleep_enabled && self.idle_for > SLEEP_AFTER_S => {
-                (Intent::Sleep, 30.0)
+                if matches!(self.intent, Intent::Sit | Intent::Sleep) {
+                    (Intent::Sleep, 30.0)
+                } else {
+                    (Intent::Sit, 1.5)
+                }
             }
             AgentState::Idle | AgentState::Done => {
                 let items = [
@@ -228,6 +239,9 @@ impl Pet {
             self.intent_left = 0.0;
             if state == AgentState::Done && prev.is_some() {
                 self.set_intent(Intent::Celebrate, celebrate_dur.max(0.5) + 0.3);
+            } else if self.intent == Intent::Sleep && state != AgentState::Leaving {
+                // Woken up by work: stretch before starting.
+                self.set_intent(Intent::Act("wake"), 0.75);
             }
         }
         if state == AgentState::Idle {
@@ -260,6 +274,7 @@ impl Pet {
                 self.on_ground = true;
                 let fell = floor_y - self.fall_start_y;
                 self.vel.y = 0.0;
+                self.landed = fell > 150.0;
                 if fell > 400.0 && !matches!(self.intent, Intent::Celebrate | Intent::Jump) {
                     self.set_intent(Intent::Act("error"), 0.6); // dizzy from the fall
                 }
@@ -397,6 +412,35 @@ impl Pet {
             && matches!(self.intent, Intent::Wander { .. } | Intent::Pace { .. })
     }
 
+    /// Something landed next to it: hop with a start.
+    pub fn startle(&mut self, other_x: f32) {
+        if self.on_ground && !self.dragging && !matches!(self.intent, Intent::Exit { .. }) {
+            self.facing_right = other_x > self.pos.x;
+            self.set_intent(Intent::Act("startle"), 0.6);
+            self.vel.y = -260.0;
+            self.on_ground = false;
+            self.fall_start_y = self.pos.y;
+        }
+    }
+
+    /// A subagent finished and came back: a quick happy wave.
+    pub fn catch_mini(&mut self) {
+        if self.on_ground
+            && !self.dragging
+            && matches!(
+                self.intent,
+                Intent::Act(_) | Intent::Idle | Intent::Pace { .. }
+            )
+        {
+            self.set_intent(
+                Intent::Greet {
+                    facing_right: self.facing_right,
+                },
+                0.8,
+            );
+        }
+    }
+
     pub fn greet(&mut self, other_x: f32) {
         self.set_intent(
             Intent::Greet {
@@ -486,6 +530,23 @@ mod tests {
             }
         }
         panic!("did not leave the screen");
+    }
+
+    #[test]
+    fn sits_before_sleeping_and_stretches_on_wake() {
+        let mut p = Pet::new("s", B, 96.0);
+        let mut sat = false;
+        for _ in 0..30 * 200 {
+            p.tick(1.0 / 30.0, AgentState::Idle, B, true, 0.6);
+            sat |= p.intent == Intent::Sit && p.idle_for > SLEEP_AFTER_S;
+            if p.intent == Intent::Sleep {
+                break;
+            }
+        }
+        assert!(sat, "should sit down before sleeping");
+        assert_eq!(p.intent, Intent::Sleep);
+        p.tick(1.0 / 30.0, AgentState::Bash, B, true, 0.6);
+        assert_eq!(p.anim, "wake");
     }
 
     #[test]

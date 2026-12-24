@@ -272,7 +272,20 @@ impl App {
                     } else {
                         format!("\n{}", s.activity)
                     };
-                    Some(format!("{} — {}{}{}", s.project, s.state.label(), act, sub))
+                    let mut stats = String::new();
+                    if let Some(b) = s.busy_since {
+                        stats += &format!(" · {}", fmt_duration(b.elapsed().as_secs()));
+                    }
+                    if s.tokens.input + s.tokens.output > 0 {
+                        stats += &format!(" · {} tok", fmt_count(s.tokens.input + s.tokens.output));
+                    }
+                    Some(format!(
+                        "{} — {}{stats}{}{}",
+                        s.project,
+                        s.state.label(),
+                        act,
+                        sub
+                    ))
                 } else if s.activity.is_empty() {
                     None
                 } else if s.state == AgentState::Waiting {
@@ -304,6 +317,22 @@ impl App {
         for p in &mut self.pets {
             if let Some(v) = views.iter().find(|v| v.id == p.session_id) {
                 p.tick(dt, v.state, bounds, cfg.sleep_enabled, celebrate);
+                if v.minis.len() < p.minis_seen {
+                    p.catch_mini();
+                }
+                p.minis_seen = v.minis.len();
+            }
+        }
+        // A pet dropped from high up startles its neighbors.
+        for i in 0..self.pets.len() {
+            if !std::mem::take(&mut self.pets[i].landed) {
+                continue;
+            }
+            let (x, s) = (self.pets[i].pos.x, self.pets[i].size);
+            for j in 0..self.pets.len() {
+                if j != i && (self.pets[j].pos.x - x).abs() < s * 1.5 {
+                    self.pets[j].startle(x);
+                }
             }
         }
         // Pets greeting each other.
@@ -821,6 +850,20 @@ impl App {
                     ui.label("Origin");
                     ui.label(s.origin.label());
                     ui.end_row();
+                    if let Some(b) = s.busy_since {
+                        ui.label("Working for");
+                        ui.label(fmt_duration(b.elapsed().as_secs()));
+                        ui.end_row();
+                    }
+                    if s.tokens.input + s.tokens.output > 0 {
+                        ui.label("Tokens");
+                        ui.label(format!(
+                            "{} in (incl. cache) · {} out",
+                            fmt_count(s.tokens.input),
+                            fmt_count(s.tokens.output)
+                        ));
+                        ui.end_row();
+                    }
                     if !s.model.is_empty() {
                         ui.label("Model");
                         ui.label(&s.model);
@@ -973,6 +1016,23 @@ fn fmt_ago(s: u64) -> String {
         0..60 => format!("{s}s"),
         60..3600 => format!("{}min", s / 60),
         _ => format!("{}h", s / 3600),
+    }
+}
+
+fn fmt_duration(s: u64) -> String {
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m{:02}s", s / 60, s % 60),
+        _ => format!("{}h{:02}m", s / 3600, s % 3600 / 60),
+    }
+}
+
+/// 950 → "950", 12_345 → "12.3k", 4_200_000 → "4.2M".
+fn fmt_count(n: u64) -> String {
+    match n {
+        0..1000 => n.to_string(),
+        1000..1_000_000 => format!("{:.1}k", n as f64 / 1e3),
+        _ => format!("{:.1}M", n as f64 / 1e6),
     }
 }
 

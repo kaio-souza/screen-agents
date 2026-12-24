@@ -141,6 +141,12 @@
       "fps": 2.0,
       "loop": true
     },
+    "startle": {
+      "row": 35,
+      "frames": 3,
+      "fps": 10.0,
+      "loop": false
+    },
     "think": {
       "row": 11,
       "frames": 4,
@@ -188,6 +194,12 @@
       "frames": 4,
       "fps": 14.0,
       "loop": true
+    },
+    "wake": {
+      "row": 34,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": false
     },
     "walk": {
       "row": 4,
