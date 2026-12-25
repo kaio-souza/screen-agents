@@ -1064,6 +1064,9 @@ impl App {
     /// timers in the pet's brain still fire on time).
     fn next_redraw(&self, views: &[View]) -> f32 {
         const FAST: f32 = 1.0 / 30.0;
+        // Aim slightly past the boundary: a timer that fires a hair early would
+        // otherwise see the old frame and wait a whole extra step (uneven frames).
+        const SLACK: f32 = 0.004;
         let mut wait: f32 = 0.5;
         for p in &self.pets {
             if p.is_moving() {
@@ -1074,7 +1077,7 @@ impl App {
                 let fps = a.fps.max(0.1);
                 let i = (t * fps).floor();
                 if a.looping || (i as u32) + 1 < a.frames {
-                    wait = wait.min(((i + 1.0) / fps - t).max(0.0));
+                    wait = wait.min(((i + 1.0) / fps - t).max(0.0) + SLACK);
                 }
             };
             frame_wait(self.sheet.resolve(p.anim, p.variant), p.anim_t);
@@ -1084,7 +1087,7 @@ impl App {
                 }
             }
         }
-        wait.max(FAST)
+        wait.max(SLACK)
     }
 }
 
