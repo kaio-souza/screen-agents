@@ -60,8 +60,7 @@ Pick **one** of the two options.
    | System | Installer (easiest) | Plain archive |
    |---|---|---|
    | Linux (x86_64), Debian/Ubuntu | `…-x86_64-unknown-linux-gnu.deb` | `…-x86_64-unknown-linux-gnu.tar.gz` |
-   | macOS, Apple Silicon (M1/M2/M3…) | `…-aarch64-apple-darwin.dmg` | `…-aarch64-apple-darwin.tar.gz` |
-   | macOS, Intel | `…-x86_64-apple-darwin.dmg` | `…-x86_64-apple-darwin.tar.gz` |
+   | macOS (Apple Silicon and Intel) | `…-universal-apple-darwin.dmg` | `…-universal-apple-darwin.tar.gz` |
    | Windows | `…-x86_64-pc-windows-msvc-setup.exe` | `…-x86_64-pc-windows-msvc.zip` |
 
    With an installer you can skip step 2: install it (`sudo apt install ./file.deb`,

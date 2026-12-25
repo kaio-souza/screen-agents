@@ -63,6 +63,6 @@ cargo build --release
 ```
 
 Each GitHub Release (`.github/workflows/release.yml`) has, for Linux x86_64,
-macOS (Apple Silicon and Intel) and Windows x86_64, a plain archive plus an
+macOS (one universal binary for Apple Silicon and Intel) and Windows x86_64, a plain archive plus an
 installer (`.deb`, `.dmg`, setup `.exe`). If one platform's build fails (e.g. no
 macOS runner available), the release is still published with the others.

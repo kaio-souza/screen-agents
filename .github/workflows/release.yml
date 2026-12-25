@@ -1,10 +1,24 @@
 name: Release
 
 # Push a tag like v0.2.0 to build binaries for every platform and attach
-# them to a GitHub Release.
+# them to a GitHub Release. Run it by hand (Actions → Release → Run workflow)
+# to rebuild an existing tag and add/replace its files, e.g. only macOS when no
+# runner was available.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build (e.g. v0.0.2)
+        required: true
+      only_macos:
+        description: Build only the macOS universal binary
+        type: boolean
+        default: true
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
@@ -16,25 +30,37 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, archive: tar.gz }
-          - { os: macos-latest, target: aarch64-apple-darwin, archive: tar.gz }
-          - { os: macos-latest, target: x86_64-apple-darwin, archive: tar.gz }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, archive: zip }
+        # macOS: one job builds both architectures and merges them with lipo
+        # into a universal binary, so a single (scarce) macOS runner covers
+        # Apple Silicon and Intel.
+        include: ${{ fromJSON(inputs.only_macos && '[{"os":"macos-latest","target":"universal-apple-darwin","archive":"tar.gz"}]' || '[{"os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","archive":"tar.gz"},{"os":"macos-latest","target":"universal-apple-darwin","archive":"tar.gz"},{"os":"windows-latest","target":"x86_64-pc-windows-msvc","archive":"zip"}]') }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.target == 'universal-apple-darwin' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - name: Linux system libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
-      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - if: matrix.target != 'universal-apple-darwin'
+        run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Universal macOS binary
+        if: matrix.target == 'universal-apple-darwin'
+        run: |
+          cargo build --locked --release --target aarch64-apple-darwin
+          cargo build --locked --release --target x86_64-apple-darwin
+          mkdir -p target/universal-apple-darwin/release
+          lipo -create -output target/universal-apple-darwin/release/screen-agents \
+            target/aarch64-apple-darwin/release/screen-agents \
+            target/x86_64-apple-darwin/release/screen-agents
+          lipo -info target/universal-apple-darwin/release/screen-agents
       - name: Package
         shell: bash
         run: |
-          name=screen-agents-${GITHUB_REF_NAME}-${{ matrix.target }}
+          name=screen-agents-${TAG}-${{ matrix.target }}
           mkdir "$name"
           cp README.md LICENSE "$name/"
           cp -r assets "$name/"
@@ -52,12 +78,12 @@ jobs:
         run: |
           cargo install cargo-deb --locked
           cargo deb --no-build --target ${{ matrix.target }}
-          cp target/${{ matrix.target }}/debian/*.deb "screen-agents-${GITHUB_REF_NAME}-${{ matrix.target }}.deb"
+          cp target/${{ matrix.target }}/debian/*.deb "screen-agents-${TAG}-${{ matrix.target }}.deb"
       - name: macOS .app and .dmg
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          version=${GITHUB_REF_NAME#v}
+          version=${TAG#v}
           app="dmg/Screen Agents.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp target/${{ matrix.target }}/release/screen-agents "$app/Contents/MacOS/"
@@ -70,16 +96,16 @@ jobs:
           done
           iconutil -c icns icon.iconset -o "$app/Contents/Resources/icon.icns"
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "Screen Agents" -srcfolder dmg -ov -format UDZO "screen-agents-${GITHUB_REF_NAME}-${{ matrix.target }}.dmg"
+          hdiutil create -volname "Screen Agents" -srcfolder dmg -ov -format UDZO "screen-agents-${TAG}-${{ matrix.target }}.dmg"
       - name: Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          $src = (Resolve-Path "screen-agents-$env:GITHUB_REF_NAME-${{ matrix.target }}").Path
-          & $iscc "/DVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" "/DSrc=$src" /O. packaging\windows\installer.iss
-          Move-Item screen-agents-setup.exe "screen-agents-$env:GITHUB_REF_NAME-${{ matrix.target }}-setup.exe"
+          $src = (Resolve-Path "screen-agents-$env:TAG-${{ matrix.target }}").Path
+          & $iscc "/DVersion=$($env:TAG.TrimStart('v'))" "/DSrc=$src" /O. packaging\windows\installer.iss
+          Move-Item screen-agents-setup.exe "screen-agents-$env:TAG-${{ matrix.target }}-setup.exe"
       - uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.target }}
@@ -101,5 +127,6 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.TAG }}
           files: screen-agents-*
-          generate_release_notes: true
+          generate_release_notes: ${{ github.event_name == 'push' }}
