@@ -76,7 +76,7 @@ items are known constraints.
 |---|---|---|
 | G36 | `http` hooks make Claude Code show "connection refused" when the app is closed | **[resolved]** `command` hooks calling `screen-agents hook`, which exits quietly if the port is closed |
 | G37 | A bubble for every tool took too much space | **[resolved]** Bubble only on hover, when the agent needs something, or with the final answer/error (8 s) |
-| G38 | A beginner has to run `install-hooks` and set up autostart | **[resolved]** The app installs the hooks (reinstalling if the binary moved) and autostart on its own; "Remove hooks" turns reinstalling off |
+| G38 | A beginner has to run `install-hooks` and set up autostart | **[resolved]** The app installs the hooks on its own (reinstalling if the binary moved); open at login is opt-in in Settings; "Remove hooks" turns reinstalling off |
 | G39 | Resizing the pet window for the bubble: black frame on XWayland and wrong position (the WM ignored the move) | **[resolved]** Fixed-size pet window; the bubble is its own window, shown only after it has been drawn |
 | G40 | Stutters when clicking/switching windows: vsync per window (N × 16 ms) and "window moved" events causing endless repaints | **[resolved]** vsync off + fps limiter (30/60/8); frame time went from ~12 ms to ~1.6 ms, CPU from up to 43% to ~8% |
 | G41 | Dragging over other windows' buttons "dropped" the pet or made it jitter | **[resolved]** While dragging, position and button state come from X11 (`QueryPointer`), not from the moving window |

@@ -34,6 +34,7 @@ USAGE:
   screen-agents hooks-snippet     print the hook configuration
   screen-agents install-hooks     merge the hooks into ~/.claude/settings.json (with backup)
   screen-agents uninstall-hooks   remove only the screen-agents hooks
+  screen-agents uninstall         remove the hooks and the open-at-login entry
 
 ENVIRONMENT:
   SCREEN_AGENTS_PORT       local port (default 47777)
@@ -86,6 +87,15 @@ fn main() {
                 }
                 Err(e) => exit_err(&e),
             }
+        }
+        "uninstall" => {
+            if let Err(e) = hooks_install::apply(false) {
+                exit_err(&e);
+            }
+            if let Err(e) = autostart::set(false) {
+                exit_err(&format!("autostart: {e}"));
+            }
+            println!("hooks and open-at-login entry removed");
         }
         "run" | "--demo" => run(args.iter().any(|a| a == "--demo")),
         other => exit_err(&format!("unknown command: {other}\n\n{HELP}")),

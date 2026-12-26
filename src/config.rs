@@ -47,7 +47,7 @@ impl Default for Config {
             floor_margin: 48.0,
             max_pets: 12,
             sleep_enabled: true,
-            autostart: true,
+            autostart: false,
             manage_hooks: true,
             notifications: true,
             notify_after_s: 20,

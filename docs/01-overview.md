@@ -23,7 +23,7 @@ for each running Claude Code agent. The pet:
 | O3 | Never get in Claude Code's way: if the app is not running, the hooks exit quietly |
 | O4 | Replaceable art: PNG spritesheet + JSON, no recompiling |
 | O5 | Lightweight: ~8% of one CPU core and ~90 MB RAM (mostly the GPU driver) with 5 pets |
-| O6 | Zero setup: running the binary installs the hooks and autostart |
+| O6 | Zero setup: running the binary installs the hooks; open at login is opt-in |
 
 ## Non-goals (v1)
 

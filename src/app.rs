@@ -71,8 +71,8 @@ pub struct App {
     tray: crate::tray::Tray,
 }
 
-/// First run (or moved binary): installs/updates the hooks and autostart on
-/// its own so no command is needed. Returns a notice for the panel.
+/// First run (or moved binary): installs/updates the hooks on its own so no
+/// command is needed, and refreshes autostart if the user turned it on. Returns a notice for the panel.
 fn startup_setup(cfg: &Config) -> Option<String> {
     let mut msgs = vec![];
     if cfg.manage_hooks && !crate::hooks_install::is_current() {

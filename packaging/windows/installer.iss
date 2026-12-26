@@ -35,5 +35,5 @@ Name: "{userprograms}\Screen Agents"; Filename: "{app}\screen-agents.exe"
 Filename: "{app}\screen-agents.exe"; Description: "Start Screen Agents"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-; Leave Claude Code's settings clean.
-Filename: "{app}\screen-agents.exe"; Parameters: "uninstall-hooks"; Flags: runhidden; RunOnceId: "RemoveHooks"
+; Leave Claude Code's settings clean and drop the open-at-login entry.
+Filename: "{app}\screen-agents.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveHooks"

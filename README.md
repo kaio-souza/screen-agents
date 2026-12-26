@@ -66,7 +66,7 @@ Pick **one** of the two options.
    With an installer you can skip step 2: install it (`sudo apt install ./file.deb`,
    drag the app to *Applications*, or run the setup) and open **Screen Agents**.
    The Windows setup installs for your user only (no admin) and removes the
-   hooks when uninstalled.
+   hooks and the open-at-login entry when uninstalled.
 
 2. Extract it and **move the folder somewhere permanent** — the hooks and
    "open at login" point to wherever the executable lives. For example:
@@ -251,7 +251,7 @@ In the panel, open **Settings**:
 | Approve permissions from the pet | on | off ⇒ every permission goes straight to the terminal |
 | Permission timeout | 60 s | how long the pet waits for your answer |
 | Scale | 2.5 | pet size (32 px × scale) |
-| Open at login | on | starts the app when you log in |
+| Open at login | off | starts the app when you log in |
 | Floor margin | 48 px | room for the taskbar / dock |
 | Max pets | 12 | extra pets only appear in the panel |
 | Pets sleep when idle | on | |
@@ -294,12 +294,13 @@ Then close the app (close the panel) and open it again.
 
 ## 7. Uninstalling
 
-1. In the panel, click **Remove hooks** (or run `screen-agents uninstall-hooks`).
-   Only Screen Agents' entries leave `settings.json`; your other hooks stay.
-2. In **Settings**, untick **Open at login**.
-3. Close the app and delete it: the folder you extracted, or
+1. Run `screen-agents uninstall` (the Windows uninstaller does this for you).
+   It removes Screen Agents' hooks from `settings.json` (your other hooks stay)
+   and the open-at-login entry, if you turned it on. From the panel: click
+   **Remove hooks** and untick **Open at login** in Settings.
+2. Close the app and delete it: the folder you extracted, or
    `cargo uninstall screen-agents`.
-4. (Optional) Delete the settings and log: `~/.config/screen-agents` and
+3. (Optional) Delete the settings and log: `~/.config/screen-agents` and
    `~/.cache/screen-agents`.
 
 ---
@@ -332,7 +333,7 @@ Apps opened from Finder don't inherit the terminal `PATH`. Set
 `SCREEN_AGENTS_CLAUDE` to the output of `which claude`.
 
 **I moved the executable**
-Open the app again: it notices and updates the hooks and "open at login".
+Open the app again: it notices and updates the hooks (and "open at login", if it is on).
 
 **I'd rather answer permissions in the terminal**
 Turn off *Approve permissions from the pet* in Settings.
